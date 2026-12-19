@@ -23,6 +23,7 @@ const HELP: [string, string][] = [
   ['Select several', 'Ctrl+click or Shift+click; Ctrl+A for everything'],
   ['Copy and paste', 'Ctrl+C, Ctrl+V; Ctrl+D to duplicate; or right-click'],
   ['Resize', 'Drag a corner of the selected part'],
+  ['Graph', 'Select a part and press Graph, or use Graphs in the toolbar; export PNG, SVG or CSV'],
   ['Rotate / delete', 'R / Delete'],
   ['Undo', 'Ctrl+Z (adding, moving, wiring and deleting)'],
   ['Pan and zoom', 'Drag the empty bench; scroll wheel'],
@@ -39,7 +40,8 @@ export function Toolbar() {
   const sound = useLab((s) => s.sound)
   const message = useLab((s) => s.message)
   const canUndo = useLab((s) => s.past.length > 0)
-  const { set, step, reset, undo, clearWires, load, setWireColor } = useLab.getState()
+  const graphing = useLab((s) => s.graph.open)
+  const { set, step, reset, undo, clearWires, load, setWireColor, showGraph, closeGraph } = useLab.getState()
   const file = useRef<HTMLInputElement>(null)
   const [help, setHelp] = useState(false)
 
@@ -53,6 +55,8 @@ export function Toolbar() {
         </button>
         <button className="btn" disabled={running} title="Advance a moment while paused" onClick={step}>Step</button>
         <button className="btn" title="Restart time and replace blown parts" onClick={reset}>Reset</button>
+        <button className="btn" aria-pressed={graphing} title="Plot any part against time"
+          onClick={() => (graphing ? closeGraph() : showGraph())}>Graphs</button>
       </Group>
       <Group>
         <button className="btn" disabled={!canUndo} title="Ctrl+Z" onClick={undo}>↶ Undo</button>

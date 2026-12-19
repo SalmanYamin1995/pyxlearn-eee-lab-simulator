@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { signalsFor } from '../../engine/signals'
 import { selectedIds, useLab } from '../../state/store'
 
 interface Spot {
@@ -9,7 +10,7 @@ interface Spot {
 }
 
 const WIDTH = 192
-const HEIGHT = 180
+const HEIGHT = 210
 
 /** The part an element belongs to: its drawing, its row in the list, or one of its terminals. */
 function partAt(el: Element): string | undefined {
@@ -68,11 +69,13 @@ export function ContextMenu() {
   if (!spot) return null
   const parts = selectedIds(selected).length > 0
   const lab = useLab.getState()
+  const one = selectedIds(selected).length === 1 ? lab.components.find((c) => c.id === selectedIds(selected)[0]) : undefined
   const items: [label: string, keys: string, enabled: boolean, run: () => void][] = [
     ['Copy', 'Ctrl+C', parts, lab.copy],
     ['Paste', 'Ctrl+V', !!clipboard, () => lab.paste(spot.at)],
     ['Duplicate', 'Ctrl+D', parts, lab.duplicate],
     ['Delete', 'Del', parts, lab.removeSelected],
+    ['Graph', '', !!one && signalsFor(one).length > 0, () => lab.showGraph(one!.id)],
     ['Select all', 'Ctrl+A', !empty, lab.selectAll],
   ]
 

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { GraphPanel } from './components/plot/GraphPanel'
 import { ScopePanel } from './components/equipment/ScopeScreen'
 import { BenchOverlay } from './components/workbench/BenchOverlay'
 import { ContextMenu } from './components/workbench/ContextMenu'
@@ -108,12 +109,15 @@ export default function App() {
         <div className="flex min-h-0 flex-1">
           <Tray />
           <main className="relative flex min-w-0 flex-1">
-            <div className="relative min-w-0 flex-1">
-              <Workbench />
-              <BenchOverlay />
-              <PartsList />
-              <ContextMenu />
-              <Inspector />
+            <div className="relative flex min-w-0 flex-1 flex-col">
+              <div className="relative min-h-0 flex-1">
+                <Workbench />
+                <BenchOverlay />
+                <PartsList />
+                <ContextMenu />
+                <Inspector />
+              </div>
+              <GraphPanel />
             </div>
             {scope && <ScopePanel c={scope} />}
           </main>

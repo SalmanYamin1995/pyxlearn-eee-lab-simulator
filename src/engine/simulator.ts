@@ -5,6 +5,8 @@ import {
 import { LU } from './matrix'
 import { UnionFind, buildNetlist, type Netlist } from './netlist'
 import { HDIVS, horizontal, ScopeBuffer, type ScopeChannel, type Coupling, type Shot, type ScopeView } from './scope'
+import { Recorder } from './recorder'
+import { probe } from './signals'
 import { Mna } from './solver'
 import type { Circuit, Component, Props } from './types'
 
@@ -36,6 +38,13 @@ const BURN_RESISTOR = 3
 const MAX_STEPS = 12000
 const OHMS_RANGE = 4e7
 
+export interface Trace {
+  comp: string
+  signal: string
+}
+
+export const traceKey = (t: Trace) => `${t.comp}:${t.signal}`
+
 interface Accumulator {
   time: number
   sum: number
@@ -59,6 +68,36 @@ export class Simulator {
   private electrical = ''
   /** backward Euler steps still to take after a sudden change, before going back to trapezoidal */
   private settle = 0
+  /** history of the watched signals, for the graphs */
+  readonly recorder = new Recorder()
+  private traces: Trace[] = []
+  private probes: (() => number)[] = []
+
+  /** Record these signals, keeping the last `window` seconds. */
+  watch(traces: Trace[], window: number): void {
+    this.traces = traces
+    this.recorder.configure(traces.map(traceKey), window)
+    this.compileProbes()
+  }
+
+  private compileProbes(): void {
+    this.probes = this.traces.map(({ comp, signal }) => {
+      const c = this.circuit.components.find((x) => x.id === comp)
+      const read = c && probe(
+        c,
+        signal,
+        (term) => {
+          const node = this.net.node(comp, term)
+          return () => this.mna.voltage(node)
+        },
+        (key) => {
+          const branch = this.branches.find((b) => b.comp === comp && b.key === key)
+          return () => branch?.i ?? 0
+        },
+      )
+      return read ?? (() => NaN)
+    })
+  }
 
   setCircuit(circuit: Circuit): void {
     this.circuit = circuit
@@ -79,6 +118,7 @@ export class Simulator {
     for (const b of this.branches) if (b.kind === 'V') b.cc = this.states.get(b.comp)?.cc ?? false
     this.mna = new Mna(this.net.nodeCount, this.branches)
     this.settle = SETTLE_STEPS
+    this.compileProbes()
 
     const ids = new Set(circuit.components.map((c) => c.id))
     // Part states are kept until reset, so undoing a delete brings back its charge.
@@ -101,6 +141,7 @@ export class Simulator {
     this.states.clear()
     this.scopes.clear()
     this.readings = {}
+    this.recorder.clear()
     this.settle = SETTLE_STEPS
     for (const b of this.branches) if (b.kind === 'V') b.cc = false
     this.resetWindow()
@@ -142,6 +183,8 @@ export class Simulator {
       if (c.type === 'scope') dt = Math.min(dt, horizontal(c.props, 'ch1').tdiv / 50, horizontal(c.props, 'ch2').tdiv / 50)
     }
     dt = Math.min(dt, this.reactiveStep())
+    // A short graph window needs a sample for every point it draws.
+    if (this.traces.length) dt = Math.min(dt, this.recorder.window / 1000)
     return Math.max(2e-6, dt)
   }
 
@@ -288,6 +331,8 @@ export class Simulator {
         }
       }
     }
+
+    if (this.probes.length) this.recorder.push(this.time, this.probes.map((read) => read()))
 
     if (this.windowTime >= this.windowLength() - dt / 2) {
       this.publish(true)

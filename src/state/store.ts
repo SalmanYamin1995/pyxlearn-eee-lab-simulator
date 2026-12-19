@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { clampScale, pluggedInto } from '../components/workbench/geometry'
 import { CATALOG, defaultProps } from '../engine/catalog'
-import { Simulator } from '../engine/simulator'
+import { signalsFor } from '../engine/signals'
+import { Simulator, type Trace } from '../engine/simulator'
 import type { Circuit, Component, ComponentType, Props, TerminalRef, Wire, WireColor } from '../engine/types'
 import { PRESETS } from './presets'
 
@@ -19,6 +20,42 @@ export interface View {
   x: number
   y: number
   k: number
+}
+
+/** Seconds of history the graph can show. */
+export const GRAPH_WINDOWS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60]
+/** One per trace colour. */
+export const MAX_TRACES = 8
+
+export interface Graph {
+  open: boolean
+  window: number
+  /** `slot` picks the colour and stays with the trace while others come and go */
+  traces: (Trace & { slot: number })[]
+}
+
+const NO_GRAPH: Graph = { open: false, window: 5, traces: [] }
+
+/** A few periods of the slowest generator, or a few seconds of a steady circuit. */
+function fittingWindow(components: Component[]): number {
+  const freqs = components
+    .filter((c) => c.type === 'funcGen')
+    .flatMap((c) => (['', '2'] as const).filter((ch) => c.props[`on${ch}`]).map((ch) => c.props[`freq${ch}`] as number))
+  if (!freqs.length) return 5
+  return GRAPH_WINDOWS.find((w) => w >= 4 / Math.min(...freqs)) ?? GRAPH_WINDOWS[GRAPH_WINDOWS.length - 1]
+}
+
+/** The graph with one more trace, dropping any left over from deleted parts. */
+function withTrace(graph: Graph, components: Component[], comp: string, signal: string): Graph {
+  const traces = graph.traces.filter((t) => components.some((c) => c.id === t.comp))
+  if (traces.some((t) => t.comp === comp && t.signal === signal) || traces.length >= MAX_TRACES) return graph
+  let slot = 0
+  while (traces.some((t) => t.slot === slot)) slot++
+  return {
+    ...graph,
+    window: traces.length ? graph.window : fittingWindow(components),
+    traces: [...traces, { comp, signal, slot }],
+  }
 }
 
 interface LabState extends Circuit {
@@ -58,6 +95,13 @@ interface LabState extends Circuit {
   resize: (id: string, scale: number) => void
   removeSelected: () => void
   select: (s: Selection) => void
+  graph: Graph
+  /** open the graph panel, plotting this part if it is not on it yet */
+  showGraph: (comp?: string) => void
+  closeGraph: () => void
+  addTrace: (comp: string, signal: string) => void
+  removeTrace: (comp: string, signal: string) => void
+  setGraphWindow: (window: number) => void
   /** select a part and bring it to the middle of the bench */
   focus: (id: string) => void
   /** Ctrl+A: select every part */
@@ -137,6 +181,21 @@ export const useLab = create<LabState>((set, get) => {
   frame: 0,
   scopeId: null,
   message: '',
+
+  graph: NO_GRAPH,
+  showGraph: (comp) =>
+    set((s) => {
+      const graph = { ...s.graph, open: true }
+      const c = s.components.find((o) => o.id === comp)
+      const first = c && signalsFor(c)[0]
+      if (!c || !first || graph.traces.some((t) => t.comp === c.id)) return { graph }
+      return { graph: withTrace(graph, s.components, c.id, first.id) }
+    }),
+  closeGraph: () => set((s) => ({ graph: { ...s.graph, open: false } })),
+  addTrace: (comp, signal) => set((s) => ({ graph: withTrace(s.graph, s.components, comp, signal) })),
+  removeTrace: (comp, signal) =>
+    set((s) => ({ graph: { ...s.graph, traces: s.graph.traces.filter((t) => t.comp !== comp || t.signal !== signal) } })),
+  setGraphWindow: (window) => set((s) => ({ graph: { ...s.graph, window } })),
 
   past: [],
   record: () => set((s) => ({ past: [...s.past.slice(-49), { components: s.components, wires: s.wires }] })),
@@ -293,6 +352,7 @@ export const useLab = create<LabState>((set, get) => {
       pending: null,
       scopeId: firstScope(c.components),
       message: '',
+      graph: { ...get().graph, traces: [] },
       autoFit: true,
       loadId: get().loadId + 1,
     })
@@ -323,6 +383,7 @@ export const useLab = create<LabState>((set, get) => {
 sim.setCircuit(useLab.getState())
 useLab.subscribe((s, previous) => {
   if (s.components !== previous.components || s.wires !== previous.wires) sim.setCircuit(s)
+  if (s.graph !== previous.graph) sim.watch(s.graph.open ? s.graph.traces : [], s.graph.window)
 })
 
 export const componentName = (c: Component) => CATALOG[c.type].name

@@ -16,6 +16,7 @@ The lab needs a laptop or PC: windows narrower than 1024 px or shorter than 500 
 - Turn knobs by dragging in a circle around them. Drag a corner of a selected part to resize it, and Ctrl+click, Shift+click or Ctrl+A to select several. Ctrl+C, Ctrl+V, Ctrl+D and Delete copy, paste, duplicate and remove them; the same actions are on the right-click menu. Shift-click a push button to latch it.
 - `R` rotates the selected part, `Delete` removes it, `Esc` cancels a wire.
 - Drag the bench to pan, scroll to zoom.
+- **Graphs** plots voltage, current or power of any part against time, up to eight signals, one plot per unit. Select a part and press *Graph this part* (also on the right-click menu), or add signals in the panel. *Hold* freezes the picture; export it as PNG or SVG (dark or light background) or the data as CSV.
 - Drop a part so its terminals sit on breadboard holes to plug it in. Dragging the board carries it along.
 
 ## Layout

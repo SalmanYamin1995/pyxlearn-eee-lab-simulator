@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { signalsFor } from '../../engine/signals'
 import type { Component, ComponentType } from '../../engine/types'
 import { formatEntry, formatSI, formatValue, parseSI } from '../../engine/units'
 import { componentName, selectedIds, useLab } from '../../state/store'
@@ -88,7 +89,7 @@ export function Inspector() {
   const c: Component | undefined = useLab((s) =>
     s.selected?.kind === 'comp' ? s.components.find((o) => o.id === s.selected!.id) : undefined,
   )
-  const { setProps, rotate, removeSelected } = useLab.getState()
+  const { setProps, rotate, removeSelected, showGraph } = useLab.getState()
   if (!selected) return null
   const count = selectedIds(selected).length
   if (count > 1) {
@@ -125,6 +126,9 @@ export function Inspector() {
       {c?.type === 'capacitor' && <p className="mb-2 text-muted">{formatValue(c.props.capacitance as number, 'F')}</p>}
       {c?.type === 'inductor' && <p className="mb-2 text-muted">{formatValue(c.props.inductance as number, 'H')}</p>}
       {!c && <p className="mb-2 text-muted">Pick a colour in the toolbar to recolour this wire.</p>}
+      {c && signalsFor(c).length > 0 && (
+        <button className="btn mb-2 w-full" onClick={() => showGraph(c.id)}>Graph this part</button>
+      )}
       <div className="flex gap-2">
         {c && <button className="btn" onClick={() => rotate(c.id)}>Rotate (R)</button>}
         <button className="btn" onClick={removeSelected}>Delete</button>
