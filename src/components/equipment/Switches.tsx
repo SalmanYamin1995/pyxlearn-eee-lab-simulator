@@ -1,17 +1,31 @@
 import { useLab } from '../../state/store'
+import { BAKELITE, BRASS, BRASS_DARK, COPPER } from './materials'
 import { INK, Label, control } from './parts'
 import type { EquipmentProps } from './types'
 
-const contact = (x: number, y: number) => <circle cx={x} cy={y} r={4} fill="#fff" stroke={INK} strokeWidth={2} />
-
-/** Schematic lever pivoting at (x1, y1). */
-function Blade({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: number }) {
-  return <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#d9480f" strokeWidth={4.5} strokeLinecap="round" />
-}
-
-const lead = (x1: number, y1: number, x2: number, y2: number) => (
-  <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={2} />
+/** Flat brass strip from a binding post to a contact. */
+const strip = (x1: number, y: number, x2: number) => (
+  <rect x={Math.min(x1, x2)} y={y - 3} width={Math.abs(x2 - x1)} height={6} fill={BRASS} stroke={BRASS_DARK} />
 )
+
+/** Clip block: the hinge at one end of a blade, the spring jaw at the other. */
+const clip = (x: number, y: number) => <rect x={x - 6} y={y - 7} width={12} height={14} rx={2} fill={BRASS} stroke={BRASS_DARK} strokeWidth={1.5} />
+
+const HINGE = -24
+const JAW = 20
+
+/** Copper knife blade with a bakelite grip, pivoting on the hinge. */
+function Blade({ y, dx, dy }: { y: number; dx: number; dy: number }) {
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI
+  const length = Math.hypot(dx, dy)
+  return (
+    <g transform={`translate(${HINGE} ${y}) rotate(${angle})`}>
+      <rect x={-3} y={-3.5} width={length + 6} height={7} rx={2} fill={COPPER} stroke="#6e3614" />
+      <rect x={length + 3} y={-6} width={15} height={12} rx={5} fill={BAKELITE} />
+      <circle r={3} fill="#efe3b4" stroke={INK} />
+    </g>
+  )
+}
 
 export function Switch({ c }: EquipmentProps) {
   const setProps = useLab((s) => s.setProps)
@@ -21,36 +35,35 @@ export function Switch({ c }: EquipmentProps) {
   const throwing = c.type === 'spdt' || c.type === 'dpdt'
   const rows = c.type === 'dpst' ? [-20, 20] : c.type === 'dpdt' ? [-40, 40] : [0]
   const toggle = () => setProps(c.id, throwing ? { pos: first ? 'q' : 'p' } : { closed: !closed })
+  const state = throwing ? (first ? (c.type === 'spdt' ? '→ 1' : '→ a') : c.type === 'spdt' ? '→ 2' : '→ b') : closed ? 'ON' : 'OFF'
+  // Where the blade points, relative to its hinge.
+  const dx = throwing || closed ? JAW - HINGE : 40
+  const dy = throwing ? (first ? -20 : 20) : closed ? 0 : -18
+  const tip = { x: HINGE + dx * 1.2, y: dy * 1.2 }
 
   return (
-    <g className="cursor-pointer" role="button" aria-label="Toggle switch" onPointerDown={control(toggle)}>
-      <rect x={-32} y={rows[0] - 24} width={64} height={rows[rows.length - 1] - rows[0] + 36} fill="transparent" />
-      {rows.map((y) => {
-        const target = throwing ? (first ? y - 20 : y + 20) : closed ? y : y - 17
-        return (
-          <g key={y}>
-            {lead(-60, y, -22, y)}
-            {throwing ? (
-              <>
-                {lead(22, y - 20, 60, y - 20)}
-                {lead(22, y + 20, 60, y + 20)}
-                {contact(22, y - 20)}
-                {contact(22, y + 20)}
-              </>
-            ) : (
-              <>
-                {lead(22, y, 60, y)}
-                {contact(22, y)}
-              </>
-            )}
-            <Blade x1={-22} y1={y} x2={22} y2={target} />
-            {contact(-22, y)}
-          </g>
-        )
-      })}
-      {double && <line x1={0} x2={0} y1={rows[0] - 6} y2={rows[1] - 6} stroke={INK} strokeDasharray="3 3" />}
-      <Label x={0} y={c.type === 'dpdt' ? 0 : c.type === 'spst' ? 24 : 38} size={10}>
-        {c.type.toUpperCase()} {throwing ? (first ? (c.type === 'spdt' ? '→ 1' : '→ a') : c.type === 'spdt' ? '→ 2' : '→ b') : closed ? 'on' : 'off'}
+    <g className="cursor-pointer" role="button" aria-label="Toggle knife switch" onPointerDown={control(toggle)}>
+      <title>Click to throw the switch</title>
+      <rect x={-44} y={rows[0] - 28} width={88} height={rows[rows.length - 1] - rows[0] + 48} fill="transparent" />
+      {rows.map((y) => (
+        <g key={y}>
+          {strip(-60, y, HINGE)}
+          {(throwing ? [y - 20, y + 20] : [y]).map((t) => (
+            <g key={t}>
+              {strip(JAW, t, 60)}
+              {clip(JAW, t)}
+            </g>
+          ))}
+          {clip(HINGE, y)}
+        </g>
+      ))}
+      {/* insulating crossbar that gangs the two blades */}
+      {double && (
+        <line x1={tip.x} y1={rows[0] + tip.y} x2={tip.x} y2={rows[1] + tip.y} stroke={BAKELITE} strokeWidth={5} />
+      )}
+      {rows.map((y) => <Blade key={y} y={y} dx={dx} dy={dy} />)}
+      <Label x={0} y={c.type === 'dpdt' ? 71 : c.type === 'spst' ? 27 : 40} size={10} weight={700}>
+        {c.type.toUpperCase()} {state}
       </Label>
     </g>
   )
@@ -63,13 +76,14 @@ export function PushButton({ c }: EquipmentProps) {
   const actuated = !!c.props.pressed || latched
   const closed = nc !== actuated
   const release = () => c.props.pressed && setProps(c.id, { pressed: false })
+  const y = closed ? 20 : nc ? 31 : 9
   return (
     <g>
-      {lead(-60, 20, -18, 20)}
-      {lead(18, 20, 60, 20)}
-      {contact(-18, 20)}
-      {contact(18, 20)}
-      <Blade x1={-20} y1={closed ? 20 : nc ? 32 : 8} x2={20} y2={closed ? 20 : nc ? 32 : 8} />
+      {strip(-60, 20, -18)}
+      {strip(18, 20, 60)}
+      <line x1={-20} y1={y} x2={20} y2={y} stroke={COPPER} strokeWidth={6} strokeLinecap="round" />
+      {clip(-18, 20)}
+      {clip(18, 20)}
       <g
         className="cursor-pointer"
         role="button"
@@ -83,8 +97,10 @@ export function PushButton({ c }: EquipmentProps) {
         onPointerCancel={release}
         onLostPointerCapture={release}
       >
-        <circle cy={-16} r={18} fill={nc ? '#d7262b' : '#2f9e44'} stroke={INK} strokeWidth={2} />
-        <circle cy={actuated ? -15 : -18} r={12} fill={actuated ? '#00000055' : '#ffffff40'} />
+        <title>Hold to press. Shift-click to latch.</title>
+        <circle cy={-16} r={22} fill="#8b9296" stroke={INK} />
+        <circle cy={actuated ? -15 : -18} r={16} fill={nc ? '#d7262b' : '#2f9e44'} stroke={INK} strokeWidth={2} />
+        <circle cx={-4} cy={actuated ? -19 : -22} r={5} fill="#ffffff55" />
       </g>
       <Label x={0} y={40} size={10}>{nc ? 'NC' : 'NO'}{latched ? ' latched' : ''}</Label>
     </g>
