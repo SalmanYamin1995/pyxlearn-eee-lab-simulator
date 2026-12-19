@@ -97,21 +97,28 @@ export default function App() {
   useShortcuts()
   const scope = useLab((s) => s.components.find((c) => c.id === s.scopeId))
   return (
-    <div className="flex h-full flex-col">
-      <Toolbar />
-      <div className="flex min-h-0 flex-1">
-        <Tray />
-        <main className="relative flex min-w-0 flex-1">
-          <div className="relative min-w-0 flex-1">
-            <Workbench />
-            <BenchOverlay />
-            <PartsList />
-            <ContextMenu />
-            <Inspector />
-          </div>
-          {scope && <ScopePanel c={scope} />}
-        </main>
+    <>
+      <div role="alert" className="fixed inset-0 z-50 hidden flex-col items-center justify-center gap-3 bg-mat p-8 text-center small-screen:flex">
+        <h1 className="text-xl font-semibold">This screen is too small for the lab</h1>
+        <p className="max-w-sm text-muted">Please visit this site on a laptop or PC. If you are already on one, maximise the window or zoom out.</p>
       </div>
-    </div>
+      {/* Hidden rather than removed, so a narrowed window keeps the bench as it was. */}
+      <div className="flex h-full flex-col small-screen:invisible small-screen:fixed small-screen:inset-0 small-screen:overflow-hidden">
+        <Toolbar />
+        <div className="flex min-h-0 flex-1">
+          <Tray />
+          <main className="relative flex min-w-0 flex-1">
+            <div className="relative min-w-0 flex-1">
+              <Workbench />
+              <BenchOverlay />
+              <PartsList />
+              <ContextMenu />
+              <Inspector />
+            </div>
+            {scope && <ScopePanel c={scope} />}
+          </main>
+        </div>
+      </div>
+    </>
   )
 }
