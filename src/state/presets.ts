@@ -40,7 +40,7 @@ export const PRESETS = [
     name: 'Lamp dimmer',
     circuit: build(
       [
-        ['v', 'dcSupply', -400, 0, { voltage: 12 }],
+        ['v', 'dcSupply', -450, 0, { voltage: 12 }],
         ['pot', 'pot', -160, -80, { resistance: 100, alpha: 0.7 }],
         ['amm', 'ammeter', 60, -140],
         ['lamps', 'lampBoard', 320, 80],

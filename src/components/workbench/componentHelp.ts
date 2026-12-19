@@ -31,9 +31,10 @@ export const COMPONENT_HELP: Record<ComponentType, Help> = {
     what: 'A regulated source of steady (direct) voltage, from 0 to 30 V, with an adjustable current limit. While the circuit draws less than the limit it holds the set voltage (CV, constant voltage). If the circuit tries to draw more, it lowers the voltage to hold the current at the limit (CC, constant current).',
     use: [
       'Connect the circuit between the red + and black − terminals.',
-      'Turn the Voltage and Current knobs by dragging around them, or select the supply and type exact values.',
-      'The ON/OFF button switches the output. The two displays show the output voltage and current.',
-      'A lit CC lamp means the current limit is in control: check for a short, or raise the limit.',
+      'Drag around a knob to turn it: COARSE sweeps the whole range, FINE steps the last digit. Or select the supply and type exact values.',
+      'The red POWER button switches the output. The left display shows current, the right one voltage.',
+      'The green GND post is the case earth. It is not connected to the + or − output.',
+      'A lit C.C. lamp means the current limit is in control: check for a short, or raise the limit.',
     ],
     example: {
       title: 'Protecting a circuit with the current limit',
@@ -41,7 +42,7 @@ export const COMPONENT_HELP: Record<ComponentType, Help> = {
         'Set 12 V and a current limit of 0.1 A.',
         'Connect a 47 Ω resistor rated 1 W across the output.',
       ],
-      result: '12 V would push 255 mA, so the supply goes to CC and drops to about 4.7 V to hold 0.1 A.',
+      result: '12 V would push 255 mA, so the supply goes to C.C. and drops to about 4.7 V to hold 0.1 A.',
     },
   },
   funcGen: {

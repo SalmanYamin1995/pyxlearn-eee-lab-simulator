@@ -22,7 +22,7 @@ const FACES: Record<ComponentType, ReactComponent<EquipmentProps>> = {
 
 const CASE: Record<ComponentType, [fill: string, edge: string]> = {
   breadboard: ['#ecebe4', '#a9a699'],
-  dcSupply: ['#ddd7c4', '#8d8672'], funcGen: ['#e9ebec', '#9ea3a7'], resistor: ['transparent', 'none'],
+  dcSupply: ['#efefec', '#b4b4ae'], funcGen: ['#e9ebec', '#9ea3a7'], resistor: ['transparent', 'none'],
   pot: ['#ddd7c4', '#8d8672'], lampBoard: [WOOD, WOOD_EDGE],
   capacitor: ['transparent', 'none'], inductor: ['transparent', 'none'],
   spst: [PORCELAIN, PORCELAIN_EDGE], spdt: [PORCELAIN, PORCELAIN_EDGE],

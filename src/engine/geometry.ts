@@ -10,6 +10,7 @@ export interface TermSpot {
 
 export const RED = '#e5484d'
 export const BLACK = '#101314'
+export const GREEN = '#1f9d55'
 export const NEUTRAL = '#c9a227'
 
 const t = (x: number, y: number, label: string, color = NEUTRAL): TermSpot => ({ x, y, label, color })
@@ -20,7 +21,7 @@ export const GEOMETRY: Record<ComponentType, { w: number; h: number; terms: Reco
     h: 360,
     terms: Object.fromEntries(HOLES.map((hole) => [hole.id, t(hole.x, hole.y, '')])),
   },
-  dcSupply: { w: 220, h: 160, terms: { pos: t(-40, 60, '+', RED), neg: t(40, 60, '−', BLACK) } },
+  dcSupply: { w: 300, h: 300, terms: { neg: t(-10, 108, '−', BLACK), gnd: t(50, 108, 'GND', GREEN), pos: t(110, 108, '+', RED) } },
   funcGen: { w: 560, h: 290, terms: { out: t(110, 69, '', RED), out2: t(160, 69, '', RED), gnd: t(196, 114, 'GND', BLACK) } },
   resistor: { w: 140, h: 60, terms: { a: t(-60, 0, ''), b: t(60, 0, '') } },
   pot: { w: 200, h: 160, terms: { a: t(-60, 60, 'A'), w: t(0, 60, 'W'), b: t(60, 60, 'B') } },

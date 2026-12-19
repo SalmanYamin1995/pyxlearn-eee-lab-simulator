@@ -11,7 +11,7 @@ const meter = { ac: false }
 
 export const CATALOG: Record<ComponentType, Spec> = {
   breadboard: { name: 'Breadboard', terminals: HOLES.map((h) => h.id), props: {} },
-  dcSupply: { name: 'DC supply', terminals: ['pos', 'neg'], props: { on: true, voltage: 12, limit: 1 } },
+  dcSupply: { name: 'DC supply', terminals: ['pos', 'neg', 'gnd'], props: { on: true, voltage: 12, limit: 1 } },
   funcGen: {
     name: 'Function generator',
     terminals: ['out', 'out2', 'gnd'],
