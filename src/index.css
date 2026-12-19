@@ -10,6 +10,9 @@
 
 html, body, #root { height: 100%; }
 body { background: var(--color-mat); color: #e8ecee; font-family: var(--font-sans); overflow: hidden; color-scheme: dark; }
+/* It is an instrument bench, not a document: nothing outside a text box should ever highlight. */
+body { user-select: none; }
+input, textarea { user-select: text; }
 .bench { background: var(--color-mat); }
 .readout { font-family: Consolas, 'Cascadia Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .btn { border: 1px solid var(--color-line); background: #262d31; border-radius: 4px; padding: 3px 10px; cursor: pointer; }
@@ -17,5 +20,10 @@ body { background: var(--color-mat); color: #e8ecee; font-family: var(--font-san
 .btn:disabled { opacity: 0.4; cursor: default; }
 .btn[aria-pressed='true'] { border-color: #ffb224; color: #ffcf70; }
 .field { border: 1px solid var(--color-line); background: #12161a; border-radius: 4px; padding: 2px 6px; }
-.terminal:hover circle:nth-child(2) { stroke: #ffb224; stroke-width: 3; }
+.hole:hover rect:last-of-type { stroke: #ffb224; stroke-width: 3; }
+.terminal:hover circle:nth-of-type(2) { stroke: #ffb224; stroke-width: 3; }
+/* While a wire is in hand, every other terminal invites a click. */
+.terminal.target circle:nth-of-type(1) { fill: #ffb224; animation: invite 1s ease-in-out infinite alternate; }
+@keyframes invite { from { opacity: 0.1; } to { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .terminal.target circle:nth-of-type(1) { animation: none; opacity: 0.35; } }
 :focus-visible { outline: 2px solid #ffb224; outline-offset: 2px; }

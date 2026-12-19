@@ -1,10 +1,13 @@
 import { useEffect } from 'react'
 import { ScopePanel } from './components/equipment/ScopeScreen'
+import { BenchOverlay } from './components/workbench/BenchOverlay'
+import { ContextMenu } from './components/workbench/ContextMenu'
 import { Inspector } from './components/workbench/Inspector'
+import { PartsList } from './components/workbench/PartsList'
 import { Toolbar } from './components/workbench/Toolbar'
 import { Tray } from './components/workbench/Tray'
 import { Workbench } from './components/workbench/Workbench'
-import { sim, useLab } from './state/store'
+import { selectedIds, sim, useLab } from './state/store'
 
 /** Runs the simulation in real time and drives the continuity beeper. */
 function useSimulationLoop() {
@@ -23,15 +26,22 @@ function useSimulationLoop() {
       }
       const beep = lab.sound && lab.running && Object.values(sim.readings).some((r) => r.beep)
       if (beep && !audio) {
-        const ctx = new AudioContext()
-        const gain = ctx.createGain()
-        const tone = ctx.createOscillator()
-        tone.frequency.value = 2000
-        tone.connect(gain).connect(ctx.destination)
-        tone.start()
-        audio = { ctx, gain }
+        try {
+          const ctx = new AudioContext()
+          const gain = ctx.createGain()
+          const tone = ctx.createOscillator()
+          tone.frequency.value = 2000
+          tone.connect(gain).connect(ctx.destination)
+          tone.start()
+          audio = { ctx, gain }
+        } catch {
+          // Ignore blocked audio contexts in restricted environments.
+        }
       }
-      if (audio) audio.gain.gain.value = beep ? 0.06 : 0
+      if (audio) {
+        if (beep && audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {})
+        audio.gain.gain.value = beep ? 0.06 : 0
+      }
     }
     request = requestAnimationFrame(loop)
     return () => {
@@ -44,13 +54,34 @@ function useSimulationLoop() {
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as Element).closest('input, select, textarea')) return
+      const target = e.target as HTMLElement | null
       const lab = useLab.getState()
-      if (e.key === 'Delete' || e.key === 'Backspace') lab.removeSelected()
+      // These belong to the bench everywhere but in a box being typed in. A focused dropdown or slider
+      // has no text of its own: left to itself, Ctrl+A there would select the whole page's.
+      // On a non-Latin keyboard layout e.key is that layout's letter, so fall back to which key was pressed.
+      const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : (e.code ?? '').replace('Key', '').toLowerCase()
+      const combo = (e.ctrlKey || e.metaKey) && !e.altKey ? letter : ''
+      if (['a', 'c', 'v', 'd'].includes(combo)) {
+        if (target?.closest?.('textarea, input:not([type=range], [type=checkbox], [type=file])')) return
+        // Text the user has picked out on the page is still theirs to copy.
+        if (combo === 'c' && (window.getSelection()?.toString() || !selectedIds(lab.selected).length)) return
+        e.preventDefault() // Ctrl+D would otherwise bookmark the page
+        target?.blur?.() // so that Delete and Escape reach the bench next
+        if (combo === 'a') lab.selectAll()
+        else if (combo === 'c') lab.copy()
+        else if (combo === 'v') lab.paste()
+        else lab.duplicate()
+        return
+      }
+      if (target?.closest?.('input, select, textarea')) return
+      if (combo === 'z') {
+        e.preventDefault()
+        lab.undo()
+      } else if (e.key === 'Delete' || e.key === 'Backspace') lab.removeSelected()
       else if (e.key === 'Escape') {
         lab.cancelWire()
         lab.select(null)
-      } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey && lab.selected?.kind === 'comp') {
+      } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey && lab.selected?.kind === 'comp' && !lab.selected.others) {
         lab.rotate(lab.selected.id)
       }
     }
@@ -68,9 +99,12 @@ export default function App() {
       <Toolbar />
       <div className="flex min-h-0 flex-1">
         <Tray />
-        <main className="relative flex min-w-0 flex-1 flex-col">
-          <div className="relative min-h-0 flex-1">
+        <main className="relative flex min-w-0 flex-1">
+          <div className="relative min-w-0 flex-1">
             <Workbench />
+            <BenchOverlay />
+            <PartsList />
+            <ContextMenu />
             <Inspector />
           </div>
           {scope && <ScopePanel c={scope} />}

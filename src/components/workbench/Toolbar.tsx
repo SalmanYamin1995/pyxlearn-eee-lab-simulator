@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { parseCircuit, serializeCircuit } from '../../engine/io'
 import type { WireColor } from '../../engine/types'
 import { useLab } from '../../state/store'
@@ -14,45 +14,77 @@ function exportCircuit() {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+const HELP: [string, string][] = [
+  ['Add a part', 'Click it in the left list, or drag it onto the bench'],
+  ['Connect', 'Click one terminal, then another (or drag between them)'],
+  ['Move or select', 'Drag a part; click a wire to select it'],
+  ['Operate', 'Drag around knobs to turn them; drag the rheostat slider; click switches and dials'],
+  ['Push button', 'Hold to press, Shift-click to latch'],
+  ['Select several', 'Ctrl+click or Shift+click; Ctrl+A for everything'],
+  ['Copy and paste', 'Ctrl+C, Ctrl+V; Ctrl+D to duplicate; or right-click'],
+  ['Resize', 'Drag a corner of the selected part'],
+  ['Rotate / delete', 'R / Delete'],
+  ['Undo', 'Ctrl+Z (adding, moving, wiring and deleting)'],
+  ['Pan and zoom', 'Drag the empty bench; scroll wheel'],
+]
+
+const Group = ({ children }: { children: ReactNode }) => (
+  <div className="flex items-center gap-1 border-r border-line pr-3">{children}</div>
+)
+
 export function Toolbar() {
   const running = useLab((s) => s.running)
   const wireColor = useLab((s) => s.wireColor)
   const ortho = useLab((s) => s.ortho)
   const sound = useLab((s) => s.sound)
   const message = useLab((s) => s.message)
-  const { set, step, reset, clearWires, load, setWireColor } = useLab.getState()
+  const canUndo = useLab((s) => s.past.length > 0)
+  const { set, step, reset, undo, clearWires, load, setWireColor } = useLab.getState()
   const file = useRef<HTMLInputElement>(null)
+  const [help, setHelp] = useState(false)
 
   return (
-    <header className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-2 text-sm">
-      <h1 className="mr-2 text-base font-semibold">EEE virtual lab</h1>
-      <button className="btn w-16" aria-pressed={running} onClick={() => set({ running: !running })}>
-        {running ? 'Pause' : 'Run'}
-      </button>
-      <button className="btn" disabled={running} onClick={step}>Step</button>
-      <button className="btn" onClick={reset}>Reset</button>
-      <button className="btn" onClick={clearWires}>Clear wires</button>
-      <button className="btn" onClick={() => { set({ autoFit: false }); requestAnimationFrame(() => set({ autoFit: true })) }}>Fit view</button>
-
-      <div className="mx-2 flex items-center gap-1" role="radiogroup" aria-label="Wire colour">
-        {(Object.keys(WIRE_HEX) as WireColor[]).map((c) => (
-          <button key={c} role="radio" aria-checked={c === wireColor} aria-label={`${c} wire`} title={`${c} wire`}
-            className={`h-6 w-6 rounded-full border-2 ${c === wireColor ? 'border-amber-400' : 'border-slate-400'}`}
-            style={{ background: WIRE_HEX[c] }} onClick={() => setWireColor(c)} />
-        ))}
-      </div>
-      <button className="btn" aria-pressed={ortho} onClick={() => set({ ortho: !ortho })}>Right-angle wires</button>
-      <button className="btn" aria-pressed={sound} onClick={() => set({ sound: !sound })}>Beeper</button>
+    <header className="relative flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel px-3 py-2 text-sm">
+      <h1 className="text-base font-semibold">EEE virtual lab</h1>
+      <Group>
+        <button className={`btn w-24 ${running ? '' : 'border-emerald-400! text-emerald-300'}`}
+          onClick={() => set({ running: !running })}>
+          {running ? '❚❚ Pause' : '▶ Run'}
+        </button>
+        <button className="btn" disabled={running} title="Advance a moment while paused" onClick={step}>Step</button>
+        <button className="btn" title="Restart time and replace blown parts" onClick={reset}>Reset</button>
+      </Group>
+      <Group>
+        <button className="btn" disabled={!canUndo} title="Ctrl+Z" onClick={undo}>↶ Undo</button>
+        <button className="btn" onClick={clearWires}>Clear wires</button>
+      </Group>
+      <Group>
+        <span className="text-muted">Wire</span>
+        <div className="flex items-center gap-1" role="radiogroup" aria-label="Wire colour">
+          {(Object.keys(WIRE_HEX) as WireColor[]).map((c) => (
+            <button key={c} role="radio" aria-checked={c === wireColor} aria-label={`${c} wire`} title={`${c} wire`}
+              className={`h-6 w-6 cursor-pointer rounded-full border-2 ${c === wireColor ? 'scale-110 border-amber-400 ring-2 ring-amber-400' : 'border-slate-400'}`}
+              style={{ background: WIRE_HEX[c] }} onClick={() => setWireColor(c)} />
+          ))}
+        </div>
+        <button className="btn ml-1" aria-pressed={ortho} title="Right-angle wires" onClick={() => set({ ortho: !ortho })}>
+          {ortho ? 'Square' : 'Curved'}
+        </button>
+      </Group>
 
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {message && <span className="text-red-400" role="alert">{message}</span>}
-        <select className="field" aria-label="Load a starter circuit" value=""
+        <select className="field" aria-label="Load an example circuit" value=""
           onChange={(e) => load(PRESETS[Number(e.target.value)].circuit())}>
-          <option value="" disabled>Load a preset…</option>
+          <option value="" disabled>Example circuits…</option>
           {PRESETS.map((p, i) => <option key={p.name} value={i}>{p.name}</option>)}
         </select>
-        <button className="btn" onClick={exportCircuit}>Export</button>
-        <button className="btn" onClick={() => file.current!.click()}>Import</button>
+        <button className="btn" title="Save this circuit to a file" onClick={exportCircuit}>Export</button>
+        <button className="btn" title="Open a saved circuit file" onClick={() => file.current!.click()}>Import</button>
+        <button className="btn" aria-pressed={sound} title="Continuity beeper" onClick={() => set({ sound: !sound })}>
+          {sound ? '🔊' : '🔇'} Beeper
+        </button>
+        <button className="btn" aria-expanded={help} onClick={() => setHelp(!help)}>? Help</button>
         <input ref={file} type="file" accept=".json,application/json" hidden
           onChange={async (e) => {
             const chosen = e.target.files?.[0]
@@ -65,6 +97,17 @@ export function Toolbar() {
             }
           }} />
       </div>
+
+      {help && (
+        <dl className="absolute right-3 top-full z-30 mt-1 grid w-md grid-cols-[8rem_1fr] gap-x-3 gap-y-1 rounded border border-line bg-panel p-3">
+          {HELP.map(([term, text]) => (
+            <div key={term} className="contents">
+              <dt className="font-semibold">{term}</dt>
+              <dd className="text-muted">{text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </header>
   )
 }
