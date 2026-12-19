@@ -11,9 +11,10 @@ A browser workbench for wiring up sources, passives, switches, lamps and instrum
 
 - Click or drag a part from the tray onto the bench.
 - Click a terminal, then another, to run a jump wire (or drag between them).
-- Drag knobs up or down. Shift-click a push button to latch it.
+- Turn knobs by dragging in a circle around them. Drag a corner of a selected part to resize it, and Ctrl+click, Shift+click or Ctrl+A to select several. Ctrl+C, Ctrl+V, Ctrl+D and Delete copy, paste, duplicate and remove them; the same actions are on the right-click menu. Shift-click a push button to latch it.
 - `R` rotates the selected part, `Delete` removes it, `Esc` cancels a wire.
 - Drag the bench to pan, scroll to zoom.
+- Drop a part so its terminals sit on breadboard holes to plug it in. Dragging the board carries it along.
 
 ## Layout
 
@@ -24,5 +25,10 @@ A browser workbench for wiring up sources, passives, switches, lamps and instrum
 
 ## Modelling notes
 
-DC supply: 0.01 Ω output with constant-current limiting. Function generator: 50 Ω output. Voltmeter 10 MΩ,
+DC supply: 0.01 Ω output with constant-current limiting. Function generator: two 50 Ω outputs with a common ground. Breadboard:
+five-hole column strips either side of the centre channel, and four full-length rails. Voltmeter 10 MΩ,
 ammeter 0.01 Ω, scope inputs 1 MΩ. Lamp filaments are about ten times less resistive cold than hot.
+
+Capacitors and inductors are integrated with the trapezoidal rule, falling back to backward Euler for two
+steps after a switch, edge or rewire. Time constants below about 40 µs are drawn coarsely. Opening an
+inductive circuit shows a voltage spike whose height depends on the time step, so it is not a real value.
