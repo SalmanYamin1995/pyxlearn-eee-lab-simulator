@@ -63,9 +63,11 @@ function grabKnob(e: ReactPointerEvent) {
 }
 
 /** Rotary knob: drag round it, clockwise to increase. `value` is 0..1. */
-export function Knob({ x, y, r = 18, value, onChange, label }: {
+export function Knob({ x, y, r = 18, value, onChange, label, face = 'black' }: {
   x: number; y: number; r?: number; value: number; onChange: (v: number) => void; label: string
+  face?: 'black' | 'white'
 }) {
+  const white = face === 'white'
   // The unrounded value is kept here, so small steps add up even when the owner rounds what it is given.
   const drag = useRef<{ turn: ReturnType<typeof turnTracker>; v: number } | null>(null)
   const angle = -135 + 270 * value
@@ -100,8 +102,8 @@ export function Knob({ x, y, r = 18, value, onChange, label }: {
         }
       }}
     >
-      <circle r={r} fill="#2b3135" stroke={INK} strokeWidth={2} />
-      <line x1={0} y1={-r * 0.3} x2={0} y2={-r + 3} stroke="#fff" strokeWidth={3} strokeLinecap="round"
+      <circle r={r} fill={white ? '#eef0f1' : '#2b3135'} stroke={white ? '#8c9196' : INK} strokeWidth={2} />
+      <line x1={0} y1={-r * 0.3} x2={0} y2={-r + 3} stroke={white ? '#6b7075' : '#fff'} strokeWidth={3} strokeLinecap="round"
         transform={`rotate(${angle})`} />
     </g>
   )
