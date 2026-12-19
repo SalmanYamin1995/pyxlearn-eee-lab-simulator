@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { CATALOG } from '../../engine/catalog'
 import type { ComponentType } from '../../engine/types'
 import { useLab } from '../../state/store'
+import { ComponentInfo } from './ComponentInfo'
 import { GEOMETRY } from './geometry'
 import { PartIcon } from './Icons'
 import { DRAG_TYPE } from './Workbench'
@@ -37,6 +39,7 @@ function place(type: ComponentType) {
 }
 
 export function Tray() {
+  const [info, setInfo] = useState<ComponentType | null>(null)
   return (
     <aside className="w-52 shrink-0 overflow-y-auto border-r border-line bg-panel p-2" aria-label="Equipment">
       <p className="mb-3 text-xs text-muted">Click a part to place it, or drag it onto the bench.</p>
@@ -44,14 +47,24 @@ export function Tray() {
         <div key={name} className="mb-3">
           <h2 className="mb-1 text-sm font-semibold">{name}</h2>
           {types.map((type) => (
-            <button key={type} draggable className="btn mb-1 flex w-full cursor-grab items-center gap-2 text-left leading-tight" onClick={() => place(type)}
-              onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, type)}>
-              <PartIcon type={type} />
-              {CATALOG[type].name}
-            </button>
+            <div key={type} className="mb-1 flex gap-1">
+              <button draggable className="btn flex min-w-0 flex-1 cursor-grab items-center gap-2 text-left leading-tight" onClick={() => place(type)}
+                onDragStart={(e) => e.dataTransfer.setData(DRAG_TYPE, type)}>
+                <PartIcon type={type} />
+                {CATALOG[type].name}
+              </button>
+              <button className="btn shrink-0 px-1.5! text-muted" aria-haspopup="dialog" aria-label={`About ${CATALOG[type].name}`}
+                title={`About ${CATALOG[type].name}`} onClick={() => setInfo(type)}>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.5" />
+                  <path d="M8 7.2V11.5M8 4.6v.3" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
           ))}
         </div>
       ))}
+      {info && <ComponentInfo type={info} onClose={() => setInfo(null)} />}
     </aside>
   )
 }

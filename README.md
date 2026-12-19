@@ -9,7 +9,7 @@ A browser workbench for wiring up sources, passives, switches, lamps and instrum
 
 ## Controls
 
-- Click or drag a part from the tray onto the bench.
+- Click or drag a part from the tray onto the bench. The ⓘ button beside it explains what the part is, how to use it, and gives an example.
 - Click a terminal, then another, to run a jump wire (or drag between them).
 - Turn knobs by dragging in a circle around them. Drag a corner of a selected part to resize it, and Ctrl+click, Shift+click or Ctrl+A to select several. Ctrl+C, Ctrl+V, Ctrl+D and Delete copy, paste, duplicate and remove them; the same actions are on the right-click menu. Shift-click a push button to latch it.
 - `R` rotates the selected part, `Delete` removes it, `Esc` cancels a wire.

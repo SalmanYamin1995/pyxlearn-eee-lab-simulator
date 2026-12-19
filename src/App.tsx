@@ -55,6 +55,8 @@ function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
+      // An open dialog has the keyboard: nothing typed in it should reach the parts behind.
+      if (target?.closest?.('dialog')) return
       const lab = useLab.getState()
       // These belong to the bench everywhere but in a box being typed in. A focused dropdown or slider
       // has no text of its own: left to itself, Ctrl+A there would select the whole page's.
