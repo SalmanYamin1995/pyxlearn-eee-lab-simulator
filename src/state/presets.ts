@@ -40,11 +40,11 @@ export const PRESETS = [
     name: 'Lamp dimmer',
     circuit: build(
       [
-        ['v', 'dcSupply', -360, 0, { voltage: 12 }],
+        ['v', 'dcSupply', -400, 0, { voltage: 12 }],
         ['pot', 'pot', -160, -80, { resistance: 100, alpha: 0.7 }],
-        ['amm', 'ammeter', -60, 140],
-        ['lamps', 'lampBoard', 240, 0],
-        ['vm', 'voltmeter', 340, 200],
+        ['amm', 'ammeter', 60, -140],
+        ['lamps', 'lampBoard', 320, 80],
+        ['vm', 'voltmeter', 440, 280],
       ],
       [
         ['v.pos', 'pot.w', 'red'],
@@ -60,10 +60,10 @@ export const PRESETS = [
     name: 'AC generator and scope',
     circuit: build(
       [
-        ['g', 'funcGen', -320, -40, { vpp: 10, freq: 100 }],
+        ['g', 'funcGen', -500, -40, { vpp: 10, freq: 100 }],
         ['r1', 'resistor', -60, -100, { resistance: 1000 }],
         ['r2', 'resistor', 80, -20, { resistance: 2200 }],
-        ['s', 'scope', 320, -60, { tdiv: 0.002 }],
+        ['s', 'scope', 660, -60, { tdiv: 0.002, tdiv2: 0.002 }],
       ],
       [
         ['g.out', 'r1.a', 'red'],
@@ -71,6 +71,67 @@ export const PRESETS = [
         ['r2.b', 'g.gnd', 'black'],
         ['s.ch1', 'g.out', 'yellow'],
         ['s.ch2', 'r2.a', 'blue'],
+        ['s.gnd', 'g.gnd', 'black'],
+      ],
+    ),
+  },
+  {
+    name: 'RC charge and discharge',
+    circuit: build(
+      [
+        ['v', 'dcSupply', -380, 0, { voltage: 12 }],
+        ['s', 'spdt', -140, -80],
+        ['r', 'resistor', 60, -80, { resistance: 10000 }],
+        ['c', 'capacitor', 240, 0, { capacitance: 470e-6 }],
+        ['vm', 'voltmeter', 440, -20],
+      ],
+      [
+        ['v.pos', 's.t1', 'red'],
+        ['v.neg', 's.t2', 'black'],
+        ['s.c', 'r.a', 'yellow'],
+        ['r.b', 'c.a', 'yellow'],
+        ['c.b', 'v.neg', 'black'],
+        ['vm.pos', 'c.a', 'blue'],
+        ['vm.neg', 'c.b', 'green'],
+      ],
+    ),
+  },
+  {
+    name: 'RL step response',
+    circuit: build(
+      [
+        ['g', 'funcGen', -500, -40, { wave: 'square', vpp: 10, freq: 200 }],
+        ['l', 'inductor', -60, -100, { inductance: 0.1 }],
+        ['r', 'resistor', 80, -20, { resistance: 100 }],
+        ['s', 'scope', 660, -60, { tdiv: 0.001, tdiv2: 0.001 }],
+      ],
+      [
+        ['g.out', 'l.a', 'red'],
+        ['l.b', 'r.a', 'yellow'],
+        ['r.b', 'g.gnd', 'black'],
+        ['s.ch1', 'g.out', 'yellow'],
+        ['s.ch2', 'r.a', 'blue'],
+        ['s.gnd', 'g.gnd', 'black'],
+      ],
+    ),
+  },
+  {
+    name: 'Series RLC resonance',
+    circuit: build(
+      [
+        ['g', 'funcGen', -540, -40, { vpp: 10, freq: 1591.5 }],
+        ['l', 'inductor', -120, -100, { inductance: 0.01 }],
+        ['c', 'capacitor', 60, -100, { capacitance: 1e-6 }],
+        ['r', 'resistor', 140, 40, { resistance: 100 }],
+        ['s', 'scope', 660, -60, { tdiv: 2e-4, tdiv2: 2e-4 }],
+      ],
+      [
+        ['g.out', 'l.a', 'red'],
+        ['l.b', 'c.a', 'yellow'],
+        ['c.b', 'r.a', 'yellow'],
+        ['r.b', 'g.gnd', 'black'],
+        ['s.ch1', 'g.out', 'yellow'],
+        ['s.ch2', 'r.a', 'blue'],
         ['s.gnd', 'g.gnd', 'black'],
       ],
     ),
