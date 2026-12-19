@@ -1,5 +1,5 @@
 export type ComponentType =
-  | 'dcSupply' | 'funcGen' | 'resistor' | 'pot' | 'lampBoard'
+  | 'breadboard' | 'dcSupply' | 'funcGen' | 'resistor' | 'pot' | 'lampBoard' | 'capacitor' | 'inductor'
   | 'spst' | 'spdt' | 'dpst' | 'dpdt' | 'pushNO' | 'pushNC'
   | 'ammeter' | 'voltmeter' | 'multimeter' | 'scope'
 
@@ -12,6 +12,8 @@ export interface Component {
   x: number
   y: number
   rot: 0 | 90 | 180 | 270
+  /** size on the bench, 1 when absent */
+  scale?: number
   props: Props
 }
 
