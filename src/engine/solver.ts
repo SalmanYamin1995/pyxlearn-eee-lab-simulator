@@ -1,0 +1,105 @@
+import { LU } from './matrix'
+import type { Branch } from './models'
+
+/** Weak bleed from every node to the reference so floating sub-circuits stay solvable. */
+const GMIN = 1e-10
+
+/**
+ * Modified Nodal Analysis: unknowns are node voltages followed by one current per voltage source.
+ * The factorisation is cached until a conductance or source mode changes.
+ */
+export class Mna {
+  private lu: LU | null = null
+  private signature: number[] = []
+  private readonly sources: Extract<Branch, { kind: 'V' }>[]
+  private readonly size: number
+  private readonly rhs: Float64Array
+  private readonly x: Float64Array
+  private readonly nodeCount: number
+  private readonly branches: Branch[]
+
+  constructor(nodeCount: number, branches: Branch[]) {
+    this.nodeCount = nodeCount
+    this.branches = branches
+    this.sources = branches.filter((b) => b.kind === 'V')
+    this.size = nodeCount + this.sources.length
+    this.rhs = new Float64Array(this.size)
+    this.x = new Float64Array(this.size)
+  }
+
+  voltage(node: number): number {
+    return node < 0 ? 0 : this.x[node]
+  }
+
+  private factorise(): void {
+    let k = 0
+    let changed = this.lu === null
+    for (const b of this.branches) {
+      const s = b.kind === 'R' ? b.g : b.cc ? -1 : b.r
+      if (this.signature[k] !== s) {
+        this.signature[k] = s
+        changed = true
+      }
+      k++
+    }
+    if (!changed) return
+
+    const n = this.size
+    const m = new Float64Array(n * n)
+    const add = (r: number, c: number, v: number) => {
+      if (r >= 0 && c >= 0) m[r * n + c] += v
+    }
+    for (let i = 0; i < this.nodeCount; i++) m[i * n + i] = GMIN
+    let row = this.nodeCount
+    for (const b of this.branches) {
+      if (b.kind === 'R') {
+        add(b.a, b.a, b.g)
+        add(b.b, b.b, b.g)
+        add(b.a, b.b, -b.g)
+        add(b.b, b.a, -b.g)
+      } else {
+        add(b.a, row, -1)
+        add(b.b, row, 1)
+        if (b.cc) add(row, row, 1) // i = limit
+        else {
+          add(row, b.a, 1) // va - vb + r·i = emf
+          add(row, b.b, -1)
+          add(row, row, b.r)
+        }
+        row++
+      }
+    }
+    this.lu = new LU(m, n)
+  }
+
+  solve(): void {
+    // Each pass may move sources between constant-voltage and constant-current operation.
+    for (let pass = 0; pass < 8; pass++) {
+      this.factorise()
+      let row = this.nodeCount
+      for (const s of this.sources) this.rhs[row++] = s.cc ? s.limit : s.emf
+      this.lu!.solve(this.rhs, this.x)
+
+      let switched = false
+      row = this.nodeCount
+      for (const s of this.sources) {
+        s.i = this.x[row++]
+        s.v = this.voltage(s.a) - this.voltage(s.b)
+        if (!s.cc && s.i > s.limit * (1 + 1e-9)) {
+          s.cc = true
+          switched = true
+        } else if (s.cc && s.v > s.emf - s.r * s.limit + 1e-9) {
+          s.cc = false
+          switched = true
+        }
+      }
+      if (!switched) break
+    }
+    for (const b of this.branches) {
+      if (b.kind === 'R') {
+        b.v = this.voltage(b.a) - this.voltage(b.b)
+        b.i = b.v * b.g
+      }
+    }
+  }
+}
