@@ -12,6 +12,15 @@ export const FUSE_AMPS = 10
 export type Branch =
   | { kind: 'R'; comp: string; key: string; a: number; b: number; g: number; v: number; i: number }
   | {
+      /** capacitor or inductor, as a conductance g with a history current j: i = g·v + j */
+      kind: 'C' | 'L'; comp: string; key: string; a: number; b: number
+      /** farads or henries */
+      value: number
+      /** series winding resistance */
+      rs: number
+      g: number; j: number; v: number; i: number
+    }
+  | {
       kind: 'V'; comp: string; key: string; a: number; b: number
       /** open-circuit voltage and series resistance */
       emf: number; r: number
@@ -26,24 +35,48 @@ export interface PartState {
   heat: number[]
   blown: boolean[]
   cc: boolean
+  /** capacitor or inductor voltage and current at the last step */
+  vPrev: number
+  iPrev: number
+  /** last ringing-prone quantity and how many steps in a row it has changed sign */
+  swing: number
+  flips: number
 }
 
-export const newState = (): PartState => ({ heat: [0, 0, 0, 0], blown: [false, false, false, false], cc: false })
+export const newState = (): PartState => ({ heat: [0, 0, 0, 0], blown: [false, false, false, false], cc: false, vPrev: 0, iPrev: 0, swing: 0, flips: 0 })
 
-export function waveform(c: Component, t: number): number {
-  const { wave, vpp, freq, offset, phase } = c.props as Record<string, number>
+/** Repeatable pseudo-random level in -1..1, so a run always reads the same. */
+function noise(n: number): number {
+  const x = Math.sin(n * 12.9898) * 43758.5453
+  return 2 * (x - Math.floor(x)) - 1
+}
+
+/** Which function generator output: '' reads the CH1 properties, '2' the CH2 ones. */
+export type Channel = '' | '2'
+
+export const channelOf = (b: { key: string }): Channel => (b.key === 'src2' ? '2' : '')
+
+export function waveform(c: Component, t: number, ch: Channel = ''): number {
+  const p = c.props as Record<string, number>
+  const [wave, vpp, freq, offset, phase, duty] = ['wave', 'vpp', 'freq', 'offset', 'phase', 'duty'].map((k) => p[k + ch])
   const cycle = (((freq * t + phase / 360) % 1) + 1) % 1
   const amp = vpp / 2
   let y: number
   if ((wave as unknown) === 'square') y = cycle < 0.5 ? 1 : -1
   else if ((wave as unknown) === 'triangle') y = cycle < 0.25 ? 4 * cycle : cycle < 0.75 ? 2 - 4 * cycle : 4 * cycle - 4
+  else if ((wave as unknown) === 'ramp') y = cycle < 0.5 ? 2 * cycle : 2 * cycle - 2
+  else if ((wave as unknown) === 'pulse') y = cycle < duty / 100 ? 1 : -1
+  else if ((wave as unknown) === 'noise') y = noise(Math.floor(t * freq * 50))
+  else if ((wave as unknown) === 'dc') y = 0
   else y = Math.sin(2 * Math.PI * cycle)
   return offset + amp * y
 }
 
 /** Tungsten: cold resistance is about a tenth of the hot value. Quantised so the matrix is reused. */
 export function lampResistance(ratedV: number, ratedW: number, heat: number): number {
-  const r = ((ratedV * ratedV) / ratedW) * (0.1 + 0.9 * Math.sqrt(heat))
+  const v = Math.max(1e-3, ratedV)
+  const w = Math.max(1e-3, ratedW)
+  const r = ((v * v) / w) * (0.1 + 0.9 * Math.sqrt(Math.max(0, heat)))
   return Math.exp(Math.round(Math.log(r) * 200) / 200)
 }
 
@@ -51,8 +84,10 @@ export function buildBranches(c: Component, node: (term: string) => number): Bra
   const out: Branch[] = []
   const R = (key: string, a: string, b: string, ohms: number) =>
     out.push({ kind: 'R', comp: c.id, key, a: node(a), b: node(b), g: 1 / ohms, v: 0, i: 0 })
-  const V = (a: string, b: string, r: number, limit: number) =>
-    out.push({ kind: 'V', comp: c.id, key: 'src', a: node(a), b: node(b), emf: 0, r, limit, cc: false, v: 0, i: 0 })
+  const V = (a: string, b: string, r: number, limit: number, key = 'src') =>
+    out.push({ kind: 'V', comp: c.id, key, a: node(a), b: node(b), emf: 0, r, limit, cc: false, v: 0, i: 0 })
+  const X = (kind: 'C' | 'L', value: number, rs: number) =>
+    out.push({ kind, comp: c.id, key: 'x', a: node('a'), b: node('b'), value, rs, g: 0, j: 0, v: 0, i: 0 })
   const p = c.props
 
   switch (c.type) {
@@ -61,9 +96,16 @@ export function buildBranches(c: Component, node: (term: string) => number): Bra
       break
     case 'funcGen':
       if (p.on) V('out', 'gnd', FUNCGEN_R, Infinity)
+      if (p.on2) V('out2', 'gnd', FUNCGEN_R, Infinity, 'src2')
       break
     case 'resistor':
       R('r', 'a', 'b', Math.max(1e-3, p.resistance as number))
+      break
+    case 'capacitor':
+      X('C', p.capacitance as number, 0)
+      break
+    case 'inductor':
+      X('L', p.inductance as number, p.resistance as number)
       break
     case 'pot': {
       const total = p.resistance as number

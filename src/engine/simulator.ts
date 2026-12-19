@@ -1,12 +1,12 @@
 import {
-  FUSE_AMPS, FUNCGEN_R, buildBranches, lampResistance, newState, waveform,
-  type Branch, type PartState,
+  FUSE_AMPS, FUNCGEN_R, buildBranches, channelOf, lampResistance, newState, waveform,
+  type Branch, type Channel, type PartState,
 } from './models'
 import { LU } from './matrix'
 import { UnionFind, buildNetlist, type Netlist } from './netlist'
-import { ScopeBuffer, type ScopeView } from './scope'
+import { HDIVS, horizontal, ScopeBuffer, type ScopeChannel, type Coupling, type Shot, type ScopeView } from './scope'
 import { Mna } from './solver'
-import type { Circuit, Component } from './types'
+import type { Circuit, Component, Props } from './types'
 
 export interface LampReading {
   power: number
@@ -28,6 +28,7 @@ export interface Reading {
   lamps?: LampReading[]
 }
 
+const SETTLE_STEPS = 2
 const TAU_LAMP = 0.08
 const TAU_RESISTOR = 0.5
 const BLOW_LAMP = 1.8
@@ -50,26 +51,44 @@ export class Simulator {
   private branches: Branch[] = []
   private mna = new Mna(0, [])
   private states = new Map<string, PartState>()
-  private scopes = new Map<string, ScopeBuffer>()
+  /** one record per channel, each sampled to suit that channel's timebase */
+  private scopes = new Map<string, [ScopeBuffer, ScopeBuffer]>()
   private acc = new Map<string, Accumulator>()
-  private flags = new Set<string>()
   private windowTime = 0
   private wiring = ''
+  private electrical = ''
+  /** backward Euler steps still to take after a sudden change, before going back to trapezoidal */
+  private settle = 0
 
   setCircuit(circuit: Circuit): void {
     this.circuit = circuit
+    // Moving a part or turning a scope knob changes nothing electrical, so leave the solver alone.
+    // On a breadboard, where a part sits decides what it is connected to.
+    const placement = circuit.components.some((c) => c.type === 'breadboard')
+      ? circuit.components.map((c) => [c.x, c.y, c.rot])
+      : null
+    const electrical = JSON.stringify([
+      placement,
+      circuit.wires.map((w) => [w.from, w.to]),
+      circuit.components.map((c) => [c.id, c.type, c.type === 'scope' ? null : c.props]),
+    ])
+    if (electrical === this.electrical) return
+    this.electrical = electrical
     this.net = buildNetlist(circuit)
     this.branches = circuit.components.flatMap((c) => buildBranches(c, (t) => this.net.node(c.id, t)))
     for (const b of this.branches) if (b.kind === 'V') b.cc = this.states.get(b.comp)?.cc ?? false
     this.mna = new Mna(this.net.nodeCount, this.branches)
+    this.settle = SETTLE_STEPS
 
     const ids = new Set(circuit.components.map((c) => c.id))
-    for (const map of [this.states, this.scopes]) for (const id of map.keys()) if (!ids.has(id)) map.delete(id)
+    // Part states are kept until reset, so undoing a delete brings back its charge.
+    for (const id of this.scopes.keys()) if (!ids.has(id)) this.scopes.delete(id)
 
-    // Rewiring or changing a meter range starts a fresh measurement window.
+    // Rewiring, changing a meter range, or toggling a source starts a fresh measurement window.
     const wiring = JSON.stringify([
+      placement,
       circuit.wires.map((w) => [w.from, w.to]),
-      circuit.components.map((c) => [c.id, c.props.mode]),
+      circuit.components.map((c) => [c.id, c.props.mode, c.props.on, c.props.on2]),
     ])
     if (wiring !== this.wiring) {
       this.wiring = wiring
@@ -82,6 +101,7 @@ export class Simulator {
     this.states.clear()
     this.scopes.clear()
     this.readings = {}
+    this.settle = SETTLE_STEPS
     for (const b of this.branches) if (b.kind === 'V') b.cc = false
     this.resetWindow()
   }
@@ -92,6 +112,8 @@ export class Simulator {
     if (!s) return
     s.blown[index] = false
     s.heat[index] = 0
+    this.settle = SETTLE_STEPS
+    this.publish(false)
   }
 
   private state(id: string): PartState {
@@ -100,22 +122,53 @@ export class Simulator {
     return s
   }
 
-  private activeGenerators(): Component[] {
-    return this.circuit.components.filter((c) => c.type === 'funcGen' && c.props.on)
+/** Voltage across and current through a capacitor or inductor at the last step. */
+  reactive(id: string): { v: number; i: number } {
+    const s = this.states.get(id)
+    return { v: s?.vPrev ?? 0, i: s?.iPrev ?? 0 }
+  }
+
+  /** Frequency of every generator channel that is switched on. */
+  private activeFrequencies(): number[] {
+    return this.circuit.components
+      .filter((c) => c.type === 'funcGen')
+      .flatMap((c) => (['', '2'] as const).filter((ch) => c.props[`on${ch}`]).map((ch) => c.props[`freq${ch}`] as number))
   }
 
   timeStep(): number {
     let dt = 1e-3
-    for (const g of this.activeGenerators()) dt = Math.min(dt, 1 / ((g.props.freq as number) * 100))
+    for (const f of this.activeFrequencies()) dt = Math.min(dt, 1 / (f * 100))
     for (const c of this.circuit.components) {
-      if (c.type === 'scope') dt = Math.min(dt, (c.props.tdiv as number) / 50)
+      if (c.type === 'scope') dt = Math.min(dt, horizontal(c.props, 'ch1').tdiv / 50, horizontal(c.props, 'ch2').tdiv / 50)
     }
+    dt = Math.min(dt, this.reactiveStep())
     return Math.max(2e-6, dt)
+  }
+
+  /** A deliberately cautious step for the capacitors and inductors present: not a circuit analysis. */
+  private reactiveStep(): number {
+    const values = (type: Component['type'], key: string) =>
+      this.circuit.components.filter((c) => c.type === type).map((c) => c.props[key] as number)
+    // Switch and meter resistances are left out: milliohms or megohms would pin the step at its floor.
+    const ohms = [...values('resistor', 'resistance'), ...values('pot', 'resistance')]
+    if (values('funcGen', 'freq').length) ohms.push(FUNCGEN_R)
+    const rMin = ohms.length ? Math.min(...ohms) : 50
+    const rMax = ohms.length ? Math.max(...ohms) : 50
+    const capacitances = values('capacitor', 'capacitance')
+    const inductances = values('inductor', 'inductance')
+    let dt = Infinity
+    for (const c of capacitances) dt = Math.min(dt, (rMin * c) / 50)
+    const windings = values('inductor', 'resistance')
+    for (const [k, l] of inductances.entries()) {
+      dt = Math.min(dt, l / Math.max(rMax, windings[k]) / 50)
+      for (const c of capacitances) dt = Math.min(dt, (2 * Math.PI * Math.sqrt(l * c)) / 100)
+    }
+    return dt
   }
 
   /** Window for meter averaging: a whole number of periods of the slowest generator. */
   private windowLength(): number {
-    const freqs = this.activeGenerators().map((g) => g.props.freq as number)
+    const freqs = this.activeFrequencies()
     if (!freqs.length) return 0.05
     const f = Math.min(...freqs)
     return Math.max(1, Math.ceil(0.2 * f)) / f
@@ -123,7 +176,6 @@ export class Simulator {
 
   private resetWindow(): void {
     this.acc.clear()
-    this.flags.clear()
     this.windowTime = 0
   }
 
@@ -145,7 +197,11 @@ export class Simulator {
       for (; bi < this.branches.length && this.branches[bi].comp === c.id; bi++) {
         const b = this.branches[bi]
         if (b.kind === 'V') {
-          b.emf = c.type === 'funcGen' ? waveform(c, this.time) : (c.props.voltage as number)
+          const ch = channelOf(b)
+          const emf = c.type === 'funcGen' ? waveform(c, this.time, ch) : (c.props.voltage as number)
+          const wave = c.props[`wave${ch}`]
+          if ((wave === 'square' || wave === 'pulse') && emf !== b.emf) this.settle = SETTLE_STEPS
+          b.emf = emf
         } else if (c.type === 'lampBoard') {
           const k = Number(b.key[4])
           const s = this.state(c.id)
@@ -157,7 +213,16 @@ export class Simulator {
         }
       }
     }
+    // Trapezoidal rings after a jump, so take backward Euler until it has passed.
+    const euler = this.settle > 0
+    if (euler) this.settle--
+    this.companions(dt, euler)
     this.mna.solve()
+    // A source entering or leaving its current limit is itself a jump, so redo this step.
+    if (!euler && this.branches.some((b) => b.kind === 'V' && b.cc !== this.state(b.comp).cc)) {
+      this.companions(dt, true)
+      this.mna.solve()
+    }
     this.windowTime += dt
 
     bi = 0
@@ -167,23 +232,39 @@ export class Simulator {
       for (; bi < this.branches.length && this.branches[bi].comp === c.id; bi++) {
         const b = this.branches[bi]
         if (b.kind === 'V') {
+          if (this.state(c.id).cc !== b.cc) this.settle = SETTLE_STEPS
           this.state(c.id).cc = b.cc
-          if (c.type === 'funcGen' && Math.abs(b.emf) > 0.2 && Math.abs(b.i) * FUNCGEN_R > 0.9 * Math.abs(b.emf)) {
-            this.flags.add(c.id)
-          }
-          this.sample(`${c.id}/v`, b.v, dt)
-          this.sample(`${c.id}/i`, b.i, dt)
+          const n = channelOf(b)
+          this.sample(`${c.id}/e${n}`, b.emf, dt)
+          this.sample(`${c.id}/v${n}`, b.v, dt)
+          this.sample(`${c.id}/i${n}`, b.i, dt)
           continue
         }
         i = b.i
         v = b.v
-        if (c.type === 'resistor') this.heat(c.id, 0, (v * i) / (c.props.rating as number), dt, TAU_RESISTOR, BURN_RESISTOR)
+        if (b.kind === 'C' || b.kind === 'L') {
+          const s = this.state(c.id)
+          s.vPrev = v
+          s.iPrev = i
+          // Sign flips on consecutive steps are trapezoidal ringing, not signal: damp it with backward Euler.
+          const x = b.kind === 'C' ? i : v
+          s.flips = x * s.swing < 0 && Math.abs(x) > (b.kind === 'C' ? 1e-9 : 1e-6) ? s.flips + 1 : 0
+          s.swing = x
+          if (s.flips >= 2) {
+            this.settle = SETTLE_STEPS
+            s.flips = 0
+          }
+        }
+        if (c.type === 'resistor') this.heat(c.id, 0, (v * i) / Math.max(1e-3, c.props.rating as number), dt, TAU_RESISTOR, BURN_RESISTOR)
         if (c.type === 'lampBoard') {
           const k = Number(b.key[4])
-          this.heat(c.id, k, (v * i) / (c.props[`w${k}`] as number), dt, TAU_LAMP, BLOW_LAMP)
+          this.heat(c.id, k, (v * i) / Math.max(1e-3, c.props[`w${k}`] as number), dt, TAU_LAMP, BLOW_LAMP)
           this.sample(`${c.id}/p${k}`, v * i, dt)
         }
-        if (b.key === 'fuse' && Math.abs(i) > FUSE_AMPS) this.state(c.id).blown[0] = true
+        if (b.key === 'fuse' && Math.abs(i) > FUSE_AMPS && !this.state(c.id).blown[0]) {
+          this.state(c.id).blown[0] = true
+          this.settle = SETTLE_STEPS
+        }
       }
       if (c.type === 'resistor' || c.type === 'ammeter') {
         this.sample(`${c.id}/v`, v, dt)
@@ -194,16 +275,16 @@ export class Simulator {
         this.sample(`${c.id}/v`, v, dt)
         this.sample(`${c.id}/i`, i, dt)
       } else if (c.type === 'scope') {
-        let buffer = this.scopes.get(c.id)
-        if (!buffer) this.scopes.set(c.id, (buffer = new ScopeBuffer()))
+        let buffers = this.scopes.get(c.id)
+        if (!buffers) this.scopes.set(c.id, (buffers = [new ScopeBuffer(), new ScopeBuffer()]))
         if (!c.props.frozen) {
           const gnd = this.mna.voltage(this.net.node(c.id, 'gnd'))
-          buffer.push(
-            this.time,
-            this.mna.voltage(this.net.node(c.id, 'ch1')) - gnd,
-            this.mna.voltage(this.net.node(c.id, 'ch2')) - gnd,
-            ((c.props.tdiv as number) * 10) / 2500,
-          )
+          const ch1 = this.mna.voltage(this.net.node(c.id, 'ch1')) - gnd
+          const ch2 = this.mna.voltage(this.net.node(c.id, 'ch2')) - gnd
+          for (const [k, channel] of (['ch1', 'ch2'] as const).entries()) {
+            const interval = (horizontal(c.props, channel).tdiv * HDIVS) / 2500
+            buffers[k].push(this.time, ch1, ch2, interval, shotOf(c.props, channel))
+          }
         }
       }
     }
@@ -214,10 +295,29 @@ export class Simulator {
     }
   }
 
+/** Set each capacitor's and inductor's conductance and history current for the coming step. */
+  private companions(dt: number, euler: boolean): void {
+    for (const b of this.branches) {
+      if (b.kind !== 'C' && b.kind !== 'L') continue
+      const { vPrev, iPrev } = this.state(b.comp)
+      const z = ((euler ? 1 : 2) * b.value) / dt
+      if (b.kind === 'C') {
+        b.g = z
+        b.j = euler ? -z * vPrev : -(z * vPrev + iPrev)
+      } else {
+        b.g = 1 / (b.rs + z)
+        b.j = euler ? b.g * z * iPrev : b.g * (vPrev + (z - b.rs) * iPrev)
+      }
+    }
+  }
+
   private heat(id: string, k: number, load: number, dt: number, tau: number, limit: number): void {
     const s = this.state(id)
     s.heat[k] += (load - s.heat[k]) * (1 - Math.exp(-dt / tau))
-    if (s.heat[k] > limit) s.blown[k] = true
+    if (s.heat[k] > limit && !s.blown[k]) {
+      s.blown[k] = true
+      this.settle = SETTLE_STEPS
+    }
   }
 
   private sample(key: string, value: number, dt: number): void {
@@ -247,14 +347,34 @@ export class Simulator {
       const i = this.stats(`${c.id}/i`)
 
       switch (c.type) {
-        case 'dcSupply':
-        case 'funcGen': {
+        case 'funcGen':
+          r.value = 0
+          r.current = 0
+          r.warning = undefined
+          if (!fresh) {
+            r.value = previous.value
+            r.current = previous.current
+            r.warning = c.props.on || c.props.on2 ? previous.warning : undefined
+            break
+          }
+          // The headline reading is CH1; a short on either output raises the warning.
+          if (c.props.on) {
+            r.value = v.rms
+            r.current = i.rms
+          }
+          for (const ch of ['', '2'] as const) if (c.props[`on${ch}`] && this.shorted(c.id, ch)) r.warning = 'Short circuit'
+          break
+        case 'dcSupply': {
           r.cc = s.cc && !!c.props.on
-          if (fresh) {
-            const ac = c.type === 'funcGen'
-            r.value = ac ? v.rms : v.mean
-            r.current = ac ? i.rms : i.mean
-            const short = ac ? this.flags.has(c.id) : r.cc && Math.abs(v.mean) < 0.5 && (c.props.voltage as number) > 0.5
+          if (!c.props.on) {
+            r.value = 0
+            r.current = 0
+            r.warning = undefined
+          } else if (fresh) {
+            r.value = v.mean
+            r.current = i.mean
+            // Compared over the whole window: a reactive load shifts current against voltage.
+            const short = r.cc && Math.abs(v.mean) < 0.5 && v.mean - (previous?.value ?? 0) <= 1e-6 && (c.props.voltage as number) > 0.5 && (c.props.limit as number) > 0
             r.warning = short ? 'Short circuit' : r.cc ? 'Current limit' : undefined
           }
           break
@@ -265,7 +385,7 @@ export class Simulator {
           if (fresh) {
             r.value = v.mean
             r.current = i.mean
-            r.power = (v.rms * v.rms) / (c.props.resistance as number)
+            r.power = r.burnt ? 0 : (v.rms * v.rms) / Math.max(1e-3, c.props.resistance as number)
           }
           r.warning = r.burnt ? 'Burnt out' : s.heat[0] > 1 ? 'Over rating' : undefined
           break
@@ -277,8 +397,10 @@ export class Simulator {
           }))
           break
         case 'ammeter':
-          if (fresh) r.value = c.props.ac ? i.ac : i.mean
-          r.warning = Math.abs(i.rms) > FUSE_AMPS ? 'Overload' : undefined
+          if (fresh) {
+            r.value = c.props.ac ? i.ac : i.mean
+            r.warning = Math.abs(i.rms) > FUSE_AMPS ? 'Overload' : undefined
+          }
           break
         case 'voltmeter':
           if (fresh) r.value = c.props.ac ? v.ac : v.mean
@@ -289,6 +411,11 @@ export class Simulator {
       }
       this.readings[c.id] = r
     }
+  }
+
+  private shorted(id: string, ch: Channel): boolean {
+    const emf = this.stats(`${id}/e${ch}`).rms
+    return emf > 0.2 && this.stats(`${id}/i${ch}`).rms * FUNCGEN_R > 0.9 * emf
   }
 
   private publishMultimeter(
@@ -314,14 +441,41 @@ export class Simulator {
     if (a === b) return { ohms: 0, live: false }
     const ref = this.net.nodeCount // union-find slot for the reference node
     const slot = (n: number) => (n < 0 ? ref : n)
-    const conducting = this.branches.filter((br) => br.kind === 'V' || br.g > 0)
+    // On this range a capacitor is open and an inductor is just its winding.
+    const siemens = (br: Branch) =>
+      br.kind === 'V' ? 1 / br.r : br.kind === 'R' ? br.g : br.kind === 'L' ? 1 / Math.max(1e-3, br.rs) : 0
+    const conducting = this.branches.filter((br) => siemens(br) > 0)
     const uf = new UnionFind(this.net.nodeCount + 1)
     for (const br of conducting) uf.union(slot(br.a), slot(br.b))
     const inIsland = (n: number) => uf.find(slot(n)) === uf.find(slot(a)) || uf.find(slot(n)) === uf.find(slot(b))
     const island = conducting.filter((br) => inIsland(br.a))
 
-    const powered = island.some((br) => br.kind === 'V' && Math.abs(br.emf) > 1e-6)
-    const live = powered && (Math.abs(this.mna.voltage(a) - this.mna.voltage(b)) > 5e-3 || island.some((br) => Math.abs(br.i) > 1e-6))
+    const powered = island.some((br) => {
+      if (br.kind !== 'V') return false
+      if (Math.abs(br.emf) > 1e-6) return true
+      const comp = this.circuit.components.find((x) => x.id === br.comp)
+      const set = (key: string) => Math.abs(comp!.props[key + channelOf(br)] as number) > 1e-6
+      return comp?.type === 'funcGen' && (set('vpp') || set('offset'))
+    })
+    const acDriven = island.some((br) => {
+      if (br.kind !== 'V') return false
+      const ch = channelOf(br)
+      // Published readings cover CH1 only; CH2 has just the running window.
+      const irms = Math.max(this.stats(`${br.comp}/i${ch}`).rms, ch ? 0 : Math.abs(this.readings[br.comp]?.current ?? 0))
+      const vrms = Math.max(this.stats(`${br.comp}/v${ch}`).rms, ch ? 0 : Math.abs(this.readings[br.comp]?.value ?? 0))
+      return irms > 1e-6 || (vrms > 5e-3 && ((br.a === a && br.b === b) || (br.a === b && br.b === a)))
+    })
+    const stored = this.branches.some((br) => {
+      if ((br.kind !== 'C' && br.kind !== 'L') || !(inIsland(br.a) || inIsland(br.b))) return false
+      const { v, i } = this.reactive(br.comp)
+      return br.kind === 'C' ? Math.abs(v) > 5e-3 : Math.abs(i) > 1e-6
+    })
+    const live =
+      stored ||
+      (powered &&
+        (Math.abs(this.mna.voltage(a) - this.mna.voltage(b)) > 5e-3 ||
+          island.some((br) => Math.abs(br.i) > 1e-6) ||
+          acDriven))
     if (uf.find(slot(a)) !== uf.find(slot(b))) return { ohms: Infinity, live }
 
     // Ground node b and solve for the others in the island.
@@ -332,7 +486,7 @@ export class Simulator {
       if (k === undefined) index.set(n, (k = index.size))
       return k
     }
-    const edges = island.map((br) => [at(br.a), at(br.b), br.kind === 'R' ? br.g : 1 / br.r] as const)
+    const edges = island.map((br) => [at(br.a), at(br.b), siemens(br)] as const)
     const ia = at(a)
     const n = index.size
     const m = new Float64Array(n * n)
@@ -361,22 +515,46 @@ export class Simulator {
 
   scopeView(id: string): ScopeView | null {
     const c = this.circuit.components.find((x) => x.id === id)
-    const buffer = this.scopes.get(id)
-    if (!c || !buffer) return null
+    const buffers = this.scopes.get(id)
+    if (!c || !buffers) return null
     const p = c.props
-    const view = buffer.view(
-      (p.tdiv as number) * 10,
-      p.trigSrc as 'ch1' | 'ch2',
-      p.trigLevel as number,
-      p.edge === 'rising',
-      [p.coup1 === 'ac', p.coup2 === 'ac'],
-    )
-    for (const ch of ['ch1', 'ch2'] as const) {
-      if (view && p[ch === 'ch1' ? 'coup1' : 'coup2'] === 'gnd') {
-        view[ch] = view[ch].map(() => 0)
-        view.stats[ch] = { vpp: 0, vrms: 0, mean: 0, freq: null }
-      }
+    const cut = (k: 0 | 1, ch: ScopeChannel) => {
+      const { tdiv, hpos } = horizontal(p, ch)
+      return buffers[k].view(
+        tdiv * HDIVS,
+        p.trigSrc as ScopeChannel,
+        p.trigLevel as number,
+        p.edge === 'rising',
+        [(p.coup1 as Coupling) || 'dc', (p.coup2 as Coupling) || 'dc'],
+        0.5 + hpos / HDIVS,
+      )
     }
+    const a = cut(0, 'ch1')
+    const b = cut(1, 'ch2')
+    if (!a || !b) return null
+    const view: ScopeView = {
+      span: { ch1: a.span, ch2: b.span },
+      t: { ch1: a.t, ch2: b.t },
+      ch1: a.ch1,
+      ch2: b.ch2,
+      stats: { ch1: a.stats.ch1, ch2: b.stats.ch2 },
+      triggered: (p.trigSrc === 'ch2' ? b : a).triggered,
+    }
+    if (p.single) view.single = buffers.every((x) => x.done(p.single as number)) ? 'done' : 'ready'
     return view
+  }
+}
+
+/** The SINGLE acquisition a scope's settings ask for, if any. */
+function shotOf(p: Props, channel: ScopeChannel): Shot | undefined {
+  if (!p.single) return undefined
+  const source = p.trigSrc === 'ch2' ? 'ch2' : 'ch1'
+  return {
+    id: p.single as number,
+    source,
+    level: p.trigLevel as number,
+    rising: p.edge === 'rising',
+    coupling: (p[source === 'ch1' ? 'coup1' : 'coup2'] as Coupling) || 'dc',
+    after: horizontal(p, channel).tdiv * (HDIVS / 2 - horizontal(p, channel).hpos),
   }
 }
