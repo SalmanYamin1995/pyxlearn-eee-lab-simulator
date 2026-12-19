@@ -33,6 +33,7 @@ const RULES: Partial<Record<ComponentType, Record<string, Rule>>> = {
 function validProp(type: ComponentType, key: string, v: unknown, fallback: unknown): boolean {
   if (typeof v !== typeof fallback) return false
   if (typeof v === 'number' && !Number.isFinite(v)) return false
+  if (type === 'scope' && key === 'curSel') return v === 1 || v === 2
   const rule = RULES[type]?.[key]
   if (!rule) return true
   if (typeof rule[0] === 'number') {
@@ -53,7 +54,7 @@ export function parseCircuit(text: string): Circuit {
   const seen = new Set<string>()
   const components: Component[] = data.components.map((raw: any) => {
     const type = raw?.type as ComponentType
-    if (typeof raw?.id !== 'string' || !Object.hasOwn(CATALOG, type)) throw new Error(`Unknown part: ${raw?.type}`)
+    if (typeof raw?.id !== 'string' || !raw.id || raw.id.includes('.') || !Object.hasOwn(CATALOG, type)) throw new Error(`Unknown part: ${raw?.type}`)
     if (seen.has(raw.id)) throw new Error(`Duplicate part id: ${raw.id}`)
     seen.add(raw.id)
     const props = defaultProps(type)
@@ -62,6 +63,10 @@ export function parseCircuit(text: string): Circuit {
     for (const key of Object.keys(props)) {
       const v = saved?.[key]
       if (validProp(type, key, v, props[key])) props[key] = v
+    }
+    if (type === 'funcGen' && !props.power) {
+      props.on = false
+      props.on2 = false
     }
     const rot = [0, 90, 180, 270].includes(raw.rot) ? raw.rot : 0
     const coord = (v: unknown) => {

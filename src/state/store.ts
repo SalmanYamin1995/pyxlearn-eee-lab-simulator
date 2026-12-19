@@ -83,7 +83,7 @@ interface LabState extends Circuit {
   scopeId: string | null
   message: string
   /** earlier circuits, newest last */
-  past: Circuit[]
+  past: (Circuit & { loaded?: boolean })[]
   /** remember the circuit before a change so it can be undone */
   record: () => void
   undo: () => void
@@ -199,19 +199,31 @@ export const useLab = create<LabState>((set, get) => {
 
   past: [],
   record: () => set((s) => ({ past: [...s.past.slice(-49), { components: s.components, wires: s.wires }] })),
-  undo: () =>
+  undo: () => {
+    const prev = get().past[get().past.length - 1]
+    if (!prev) return
+    const { loaded, components, wires } = prev
+    if (loaded) sim.reset()
     set((s) => {
-      const previous = s.past[s.past.length - 1]
-      if (!previous) return s
-      const kept = previous.components.some((c) => c.id === s.scopeId)
+      const kept = components.some((c) => c.id === s.scopeId)
+      const traces = s.graph.traces.filter((t) => components.some((c) => c.id === t.comp))
+      const graph = traces.length === s.graph.traces.length ? s.graph : { ...s.graph, traces }
       return {
-        ...previous,
+        components,
+        wires,
         past: s.past.slice(0, -1),
         selected: null,
         pending: null,
-        scopeId: kept ? s.scopeId : firstScope(previous.components),
+        graph,
+        scopeId: kept ? s.scopeId : firstScope(components),
+        ...(loaded ? { autoFit: true, loadId: s.loadId + 1 } : {}),
       }
-    }),
+    })
+    if (loaded) {
+      sim.advance(0.02)
+      get().tick()
+    }
+  },
 
   add: (type, x, y) => {
     get().record()
@@ -219,6 +231,8 @@ export const useLab = create<LabState>((set, get) => {
     set((s) => ({
       components: [...s.components, c],
       selected: { kind: 'comp', id: c.id },
+      pending: null,
+      autoFit: false,
       scopeId: type === 'scope' ? c.id : s.scopeId,
     }))
   },
@@ -247,9 +261,25 @@ export const useLab = create<LabState>((set, get) => {
     })),
   rotate: (id) => {
     get().record()
-    set((s) => ({
-      components: s.components.map((c) => (c.id === id ? { ...c, rot: ((c.rot + 90) % 360) as Component['rot'] } : c)),
-    }))
+    set((s) => {
+      const target = s.components.find((c) => c.id === id)
+      if (!target) return s
+      const plugged = target.type === 'breadboard' ? new Set(pluggedInto(s.components, target.id)) : null
+      return {
+        components: s.components.map((c) => {
+          if (c.id === id) return { ...c, rot: ((c.rot + 90) % 360) as Component['rot'] }
+          if (plugged?.has(c.id)) {
+            return {
+              ...c,
+              x: target.x - (c.y - target.y),
+              y: target.y + (c.x - target.x),
+              rot: ((c.rot + 90) % 360) as Component['rot'],
+            }
+          }
+          return c
+        }),
+      }
+    })
   },
   resize: (id, scale) =>
     set((s) => {
@@ -287,11 +317,14 @@ export const useLab = create<LabState>((set, get) => {
       if (sel.kind === 'wire') return { wires: s.wires.filter((w) => w.id !== sel.id), selected: null }
       const gone = new Set(selectedIds(sel))
       const components = s.components.filter((c) => !gone.has(c.id))
+      const traces = s.graph.traces.filter((t) => !gone.has(t.comp))
+      const graph = traces.length === s.graph.traces.length ? s.graph : { ...s.graph, traces }
       return {
         components,
         wires: s.wires.filter((w) => !gone.has(w.from.comp) && !gone.has(w.to.comp)),
         selected: null,
         pending: s.pending && gone.has(s.pending.comp) ? null : s.pending,
+        graph,
         scopeId: s.scopeId && gone.has(s.scopeId) ? firstScope(components) : s.scopeId,
       }
     })
@@ -302,21 +335,21 @@ export const useLab = create<LabState>((set, get) => {
     const c = components.find((o) => o.id === id)
     if (!c) return
     const k = Math.max(0.8, view.k)
-    set({ selected: { kind: 'comp', id }, autoFit: false, view: { k, x: -c.x * k, y: -c.y * k } })
+    set({ selected: { kind: 'comp', id }, pending: null, autoFit: false, view: { k, x: -c.x * k, y: -c.y * k } })
   },
   selectAll: () => set((s) => ({ selected: partsSelection(s.components.map((c) => c.id)), pending: null })),
   include: (id) => {
     const ids = selectedIds(get().selected)
-    if (!ids.includes(id)) set({ selected: partsSelection([...ids, id]) })
+    if (!ids.includes(id)) set({ selected: partsSelection([...ids, id]), pending: null })
   },
   toggle: (id) => {
     const ids = selectedIds(get().selected)
-    set({ selected: partsSelection(ids.includes(id) ? ids.filter((o) => o !== id) : [id, ...ids]) })
+    set({ selected: partsSelection(ids.includes(id) ? ids.filter((o) => o !== id) : [id, ...ids]), pending: null })
   },
   selectRange: (id, order) => {
     const anchor = selectedIds(get().selected)[0] ?? id
     const [from, to] = [order.indexOf(anchor), order.indexOf(id)].sort((a, b) => a - b)
-    set({ selected: partsSelection([anchor, ...order.slice(from, to + 1).filter((o) => o !== anchor)]) })
+    set({ selected: partsSelection([anchor, ...order.slice(from, to + 1).filter((o) => o !== anchor)]), pending: null })
   },
   connect: (terminal) => {
     const { pending, wires, wireColor } = get()
@@ -343,7 +376,7 @@ export const useLab = create<LabState>((set, get) => {
     set({ wires: [], pending: null, selected: null })
   },
   load: (c) => {
-    get().record()
+    set((s) => ({ past: [...s.past.slice(-49), { components: s.components, wires: s.wires, loaded: true }] }))
     sim.reset()
     set({
       components: c.components,

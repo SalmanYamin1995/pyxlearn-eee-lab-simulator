@@ -175,8 +175,9 @@ export function Workbench() {
     const d = wirePath(a, b, ortho, index % 5)
     const active = selected?.kind === 'wire' && selected.id === w.id
     return (
-      <g key={w.id} className="cursor-pointer"
+      <g key={w.id} data-wire={w.id} className="cursor-pointer"
         onPointerDown={(e) => {
+          if (e.button !== 0) return
           e.stopPropagation()
           useLab.getState().cancelWire()
           useLab.getState().select({ kind: 'wire', id: w.id })
@@ -200,7 +201,9 @@ export function Workbench() {
       // This runs on the way down, before a control stops the event.
       onPointerDownCapture={(e) => {
         const lab = useLab.getState()
-        if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return
+        if (e.button !== 0) return
+        lab.cancelWire()
+        if (e.shiftKey || e.ctrlKey || e.metaKey) return
         if (!selectedIds(lab.selected).includes(c.id)) lab.select({ kind: 'comp', id: c.id })
       }}
       onPointerDown={(e) => {

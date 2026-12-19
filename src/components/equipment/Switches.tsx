@@ -42,7 +42,14 @@ export function Switch({ c }: EquipmentProps) {
   const tip = { x: HINGE + dx * 1.2, y: dy * 1.2 }
 
   return (
-    <g className="cursor-pointer" role="button" aria-label="Toggle knife switch" onPointerDown={control(toggle)}>
+    <g className="cursor-pointer" role="button" tabIndex={0} aria-label="Toggle knife switch"
+      onPointerDown={control(toggle)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          toggle()
+        }
+      }}>
       <title>Click to throw the switch</title>
       <rect x={-44} y={rows[0] - 28} width={88} height={rows[rows.length - 1] - rows[0] + 48} fill="transparent" />
       {rows.map((y) => (
@@ -87,6 +94,7 @@ export function PushButton({ c }: EquipmentProps) {
       <g
         className="cursor-pointer"
         role="button"
+        tabIndex={0}
         aria-label={`Push button ${nc ? 'normally closed' : 'normally open'}. Shift-click to latch.`}
         onPointerDown={control((e) => {
           if (e.shiftKey) return setProps(c.id, { latched: !latched, pressed: false })
@@ -96,6 +104,16 @@ export function PushButton({ c }: EquipmentProps) {
         onPointerUp={release}
         onPointerCancel={release}
         onLostPointerCapture={release}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            if (e.shiftKey) setProps(c.id, { latched: !latched, pressed: false })
+            else if (!e.repeat) setProps(c.id, { pressed: true, latched: false })
+          }
+        }}
+        onKeyUp={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') release()
+        }}
       >
         <title>Hold to press. Shift-click to latch.</title>
         <circle cy={-16} r={22} fill="#8b9296" stroke={INK} />

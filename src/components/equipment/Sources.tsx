@@ -21,7 +21,7 @@ function Digits({ x, y, text, label }: { x: number; y: number; text: string; lab
         const left = at
         if (ch === '.') {
           at += 7
-          return <circle key={i} cx={left + 1} cy={21} r={2} fill="#ff2f24" />
+          return <circle key={i} cx={left + 1} cy={21} r={2} fill={/[0-9]/.test(text) ? '#ff2f24' : '#2a0d0c'} />
         }
         at += 18
         return Object.entries(BARS).map(([bar, d]) => (

@@ -108,7 +108,9 @@ export function ScopePanel({ c }: { c: Component }) {
               <Pick label="Edge" value={p.edge as string} options={[['rising', 'Rising'], ['falling', 'Falling']]}
                 onChange={(v) => put({ edge: v })} />
               <Slider label={`Level ${(p.trigLevel as number).toFixed(1)} V`} value={p.trigLevel as number}
-                min={-15} max={15} step={0.1} onChange={(v) => put({ trigLevel: v })} />
+                min={-Math.max(30, Math.ceil(Math.abs(p.trigLevel as number) / 10) * 10)}
+                max={Math.max(30, Math.ceil(Math.abs(p.trigLevel as number) / 10) * 10)}
+                step={0.1} onChange={(v) => put({ trigLevel: v })} />
             </div>
           </div>
         </div>

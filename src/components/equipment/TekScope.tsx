@@ -54,6 +54,7 @@ export function TekScope({ c }: EquipmentProps) {
   const half = () => {
     if (!view) return
     const data = p.trigSrc === 'ch2' ? view.ch2 : view.ch1
+    if (!data.length) return
     put({ trigLevel: clamp((Math.max(...data) + Math.min(...data)) / 2, -100, 100) })
   }
 

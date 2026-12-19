@@ -72,8 +72,9 @@ export function FuncGen({ c, reading }: EquipmentProps) {
   }
   const type = (key: string) => live && setEntry((text) => applyKey(text, key))
   const commit = (scale: number) => {
-    const n = Number(entry)
-    if (entry !== null && Number.isFinite(n)) put({ [current.id]: clamp(n * scale) })
+    const trimmed = entry?.trim() ?? ''
+    const n = Number(trimmed)
+    if (trimmed !== '' && trimmed !== '-' && Number.isFinite(n)) put({ [current.id]: clamp(n * scale) })
     setEntry(null)
   }
   const nudge = (clicks: number) => {

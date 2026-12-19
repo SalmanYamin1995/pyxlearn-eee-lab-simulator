@@ -9,7 +9,7 @@
 }
 
 /* Screens too small for the bench: phones, portrait tablets, narrow windows. */
-@custom-variant small-screen (@media (width < 1024px), (height < 500px));
+@custom-variant small-screen (@media (width < 1024px) or (height < 500px));
 
 html, body, #root { height: 100%; }
 body { background: var(--color-mat); color: #e8ecee; font-family: var(--font-sans); overflow: hidden; color-scheme: dark; }

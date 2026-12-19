@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { waveform } from './models'
 import { parseCircuit, serializeCircuit } from './io'
-import { autoset, cursorReadout, mathTrace } from './scope'
+import { autoset, cursorReadout, mathTrace, measure, singleShot } from './scope'
 import { Simulator } from './simulator'
 import { circuit } from './testUtils'
 
@@ -802,5 +802,159 @@ describe('single step', () => {
     sim.advance(0.05) // exact 50 ms window boundary
     expect(sim.readings.a.value).toBeGreaterThan(10)
     expect(sim.readings.a.warning).toBe('Overload')
+  })
+})
+
+describe('regression fixes', () => {
+  it('removes deleted component readings so a removed beeping multimeter stops beeping', () => {
+    const sim = new Simulator()
+    sim.setCircuit(circuit({ d: ['multimeter', { mode: 'cont' }] }, ['d.v-d.com']))
+    sim.advance(0.05)
+    expect(sim.readings.d?.beep).toBe(true)
+    sim.setCircuit(circuit({}, []))
+    expect(sim.readings.d).toBeUndefined()
+  })
+
+  it('rebuilds breadboard netlist when a component scale changes', () => {
+    const sim = new Simulator()
+    const base = circuit(
+      {
+        b: ['breadboard', {}],
+        v: ['dcSupply', { voltage: 10 }],
+        r: ['resistor', { resistance: 100 }],
+      },
+      ['v.pos-b.a12', 'v.neg-b.a18'],
+    )
+    const r = base.components.find((c) => c.id === 'r')!
+    r.x = 0
+    r.y = -60 // terminals at (-60, -60)=c12 and (60, -60)=c18
+    sim.setCircuit(base)
+    sim.advance(0.06)
+    expect(sim.readings.v.current).toBeCloseTo(0.1, 3)
+
+    const scaled = {
+      ...base,
+      components: base.components.map((c) => (c.id === 'r' ? { ...c, scale: 1.5 } : c)),
+    }
+    sim.setCircuit(scaled)
+    sim.advance(0.06)
+    expect(sim.readings.v.current).toBeCloseTo(0, 4)
+  })
+
+  it('keeps Live circuit warning on funcGen CH2 at exact window boundaries', () => {
+    const sim = new Simulator()
+    sim.setCircuit(
+      circuit(
+        {
+          g: ['funcGen', { on: false, on2: true, wave2: 'sine', vpp2: 10, freq2: 50, offset2: 0, phase2: 0 }],
+          r: ['resistor', { resistance: 100 }],
+          m: ['multimeter', { mode: 'cont' }],
+        },
+        ['g.out2-r.a', 'r.b-g.gnd', 'm.v-g.out2', 'm.com-g.gnd'],
+      ),
+    )
+    sim.advance(0.2)
+    expect(sim.readings.m.warning).toBe('Live circuit')
+    expect(sim.readings.m.beep).toBe(false)
+  })
+
+  it('restores repaired resistor conductance immediately for ohmmeter while paused', () => {
+    const sim = new Simulator()
+    sim.setCircuit(
+      circuit(
+        { v: ['dcSupply', { voltage: 30 }], r: ['resistor', { resistance: 100, rating: 0.25 }] },
+        ['v.pos-r.a', 'r.b-v.neg'],
+      ),
+    )
+    sim.advance(3)
+    expect(sim.readings.r.burnt).toBe(true)
+    sim.setCircuit(
+      circuit(
+        { r: ['resistor', { resistance: 100, rating: 0.25 }], m: ['multimeter', { mode: 'ohm' }] },
+        ['m.v-r.a', 'm.com-r.b'],
+      ),
+    )
+    sim.advance(0.05)
+    expect(sim.readings.m.value).toBe(Infinity)
+    sim.repair('r')
+    expect(sim.readings.m.value).toBeCloseTo(100, 1)
+  })
+
+  it('clears stale readings when funcGen CH1 or multimeter is turned off', () => {
+    const sim = new Simulator()
+    sim.setCircuit(
+      circuit(
+        {
+          v: ['dcSupply', { voltage: 12 }],
+          m: ['multimeter', { mode: 'dcv' }],
+          g: ['funcGen', { on: true, on2: true, freq: 1, freq2: 0.1, vpp: 10 }],
+        },
+        ['v.pos-m.v', 'v.neg-m.com'],
+      ),
+    )
+    sim.advance(10)
+    expect(sim.readings.m.value).toBeCloseTo(12, 2)
+    expect(sim.readings.g.value).toBeGreaterThan(1)
+
+    sim.setCircuit(
+      circuit(
+        {
+          v: ['dcSupply', { voltage: 12 }],
+          m: ['multimeter', { mode: 'off' }],
+          g: ['funcGen', { on: false, on2: true, freq: 1, freq2: 0.1, vpp: 10 }],
+        },
+        ['v.pos-m.v', 'v.neg-m.com'],
+      ),
+    )
+    sim.advance(0.05)
+    expect(sim.readings.m.value).toBe(0)
+    expect(sim.readings.g.value).toBe(0)
+    expect(sim.readings.g.current).toBe(0)
+  })
+
+  it('handles 1-sample mathTrace, empty measure(), and monotonic singleShot() IDs', () => {
+    const view = {
+      span: { ch1: 1, ch2: 1 },
+      t: { ch1: [0], ch2: [0] },
+      ch1: [3],
+      ch2: [1],
+      stats: {
+        ch1: { vpp: 0, vrms: 0, mean: 0, freq: null },
+        ch2: { vpp: 0, vrms: 0, mean: 0, freq: null },
+      },
+      triggered: true,
+    }
+    const out = mathTrace(view, { mathOp: '-', hpos: 0, hpos2: 0, tdiv: 0.1, tdiv2: 0.1 })
+    expect(out.v).toEqual([2])
+    expect(measure([], [])).toEqual({ vpp: 0, vrms: 0, mean: 0, freq: null })
+    expect(singleShot().single).toBeLessThan(singleShot().single)
+  })
+
+  it('validates component IDs, curSel, and funcGen power in parseCircuit()', () => {
+    expect(() => parseCircuit(JSON.stringify({ components: [{ id: '', type: 'resistor' }], wires: [] }))).toThrow()
+    expect(() => parseCircuit(JSON.stringify({ components: [{ id: 'a.b', type: 'resistor' }], wires: [] }))).toThrow()
+    const parsed = parseCircuit(
+      JSON.stringify({
+        components: [
+          { id: 's', type: 'scope', props: { curSel: 1.5 } },
+          { id: 'g', type: 'funcGen', props: { power: false, on: true, on2: true } },
+        ],
+        wires: [],
+      }),
+    )
+    expect(parsed.components[0].props.curSel).toBe(1)
+    expect(parsed.components[1].props.on).toBe(false)
+    expect(parsed.components[1].props.on2).toBe(false)
+  })
+
+  it('exits CC mode on a 0 A limit supply once unloaded', () => {
+    const sim = new Simulator()
+    sim.setCircuit(circuit({ v: ['dcSupply', { voltage: 12, limit: 0 }], r: ['resistor', { resistance: 100 }] }, ['v.pos-r.a', 'r.b-v.neg']))
+    sim.advance(0.06)
+    expect(sim.readings.v.cc).toBe(true)
+    sim.setCircuit(circuit({ v: ['dcSupply', { voltage: 12, limit: 0 }] }, []))
+    sim.advance(0.06)
+    expect(sim.readings.v.cc).toBe(false)
+    expect(sim.readings.v.value).toBeCloseTo(12, 2)
   })
 })

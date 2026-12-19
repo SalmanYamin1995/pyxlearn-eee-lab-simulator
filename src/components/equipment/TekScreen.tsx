@@ -149,11 +149,11 @@ export function TekScreen({ view, p, menu }: { view: ScopeView | null; p: Props;
             <rect x={x} y={478} width={42} height={20} fill={k === 1 ? TRACE.ch1 : TRACE.ch2} />
             <Txt x={x + 21} y={489} anchor="middle" fill="#000" weight={700}>{`CH${k}`}</Txt>
             <Txt x={x + 54} y={489} fill={k === 1 ? TRACE.ch1 : TRACE.ch2}>{formatSI(p[`vdiv${k}`] as number, 'V')}</Txt>
-            {p[`coup${k}`] !== 'dc' && <Txt x={x + 54} y={515} size={17}>{String(p[`coup${k}`]).toUpperCase()}</Txt>}
+            {p[`coup${k}`] !== 'dc' && <Txt x={x + 54} y={509} size={15}>{String(p[`coup${k}`]).toUpperCase()}</Txt>}
           </g>
         )
       })}
-      {!!p.math && <Txt x={30} y={515} fill={TRACE.math}>{`Math CH1${p.mathOp === '+' ? '+' : '−'}CH2 ${formatSI(p.vdiv1 as number, 'V')}`}</Txt>}
+      {!!p.math && <Txt x={30} y={529} size={17} fill={TRACE.math}>{`Math CH1${p.mathOp === '+' ? '+' : '−'}CH2 ${formatSI(p.vdiv1 as number, 'V')}`}</Txt>}
       {([1, 2] as const).filter((k) => p[`on${k}`] !== false).map((k) => {
         const { tdiv, hpos } = horizontal(p, `ch${k}`)
         const y = k === 1 ? 489 : 519
@@ -167,8 +167,8 @@ export function TekScreen({ view, p, menu }: { view: ScopeView | null; p: Props;
       })}
       <rect x={644} y={478} width={38} height={20} fill={n === 1 ? TRACE.ch1 : TRACE.ch2} />
       <Txt x={663} y={489} anchor="middle" fill="#000" weight={700}>{`CH${n}`}</Txt>
-      <Txt x={690} y={489} fill={TRACE.ch1}>{`${p.edge === 'rising' ? '╱' : '╲'} ${formatSI(p.trigLevel as number, 'V')}`}</Txt>
-      <Txt x={644} y={519} fill={TRACE.ch1}>{freq ? formatSI(freq, 'Hz') : '< 10 Hz'}</Txt>
+      <Txt x={690} y={489} fill={n === 1 ? TRACE.ch1 : TRACE.ch2}>{`${p.edge === 'rising' ? '╱' : '╲'} ${formatSI(p.trigLevel as number, 'V')}`}</Txt>
+      <Txt x={644} y={519} fill={n === 1 ? TRACE.ch1 : TRACE.ch2}>{freq ? formatSI(freq, 'Hz') : '< 10 Hz'}</Txt>
 
       {menu && (
         <g>

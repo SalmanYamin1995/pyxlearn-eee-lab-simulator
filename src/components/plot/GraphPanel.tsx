@@ -12,10 +12,11 @@ import { THEMES, type ThemeName } from './theme'
 
 /** Part names, numbered when the bench has more than one of a kind. */
 function partNames(components: Component[]): Map<string, string> {
+  const sorted = [...components].sort((a, b) => a.id.localeCompare(b.id))
   const total = new Map<string, number>()
-  for (const c of components) total.set(c.type, (total.get(c.type) ?? 0) + 1)
+  for (const c of sorted) total.set(c.type, (total.get(c.type) ?? 0) + 1)
   const seen = new Map<string, number>()
-  return new Map(components.map((c) => {
+  return new Map(sorted.map((c) => {
     const n = (seen.get(c.type) ?? 0) + 1
     seen.set(c.type, n)
     return [c.id, total.get(c.type)! > 1 ? `${CATALOG[c.type].name} ${n}` : CATALOG[c.type].name]
@@ -53,7 +54,8 @@ function Panel() {
   // A held picture belongs to the signals and window it was taken with.
   useEffect(() => setHeld(null), [graph.traces, graph.window])
 
-  const names = partNames(components)
+  const sorted = [...components].sort((a, b) => a.id.localeCompare(b.id))
+  const names = partNames(sorted)
   const traces = graph.traces.flatMap((t) => {
     const c = components.find((o) => o.id === t.comp)
     const signal = c && signalsFor(c).find((x) => x.id === t.signal)
@@ -68,9 +70,10 @@ function Panel() {
     return toCsv(traces.map((t) => `${t.name} (${t.unit})`), picked)
   }
   const live = (): Series[] => traces.map((t) => ({ ...t, points: sim.recorder.points(t.key) }))
-  const series = held?.series ?? live()
-  const end = held?.end ?? sim.time
-  const empty = series.every((s) => !s.points.length)
+  const activeHeld = traces.length ? held : null
+  const series = activeHeld?.series ?? live()
+  const end = activeHeld?.end ?? sim.time
+  const empty = !traces.length || series.every((s) => !s.points.length)
 
   const dot = (slot: number) => <span className="inline-block h-2 w-2 rounded-full" style={{ background: THEMES[theme].series[slot] }} />
 
@@ -86,7 +89,7 @@ function Panel() {
             addTrace(comp, signal)
           }}>
           <option value="" disabled>{traces.length >= MAX_TRACES ? `Limit of ${MAX_TRACES} signals` : '+ Add signal…'}</option>
-          {components.map((c) => {
+          {sorted.map((c) => {
             const free = signalsFor(c).filter((x) => !traces.some((t) => t.comp === c.id && t.signal === x.id))
             return free.length > 0 && (
               <optgroup key={c.id} label={names.get(c.id)}>
@@ -101,15 +104,15 @@ function Panel() {
             {GRAPH_WINDOWS.map((w) => <option key={w} value={w}>{formatSI(w, 's').replace(/\.0+ /, ' ')}</option>)}
           </select>
         </label>
-        <button className="btn" aria-pressed={!!held} disabled={!held && empty} title="Freeze the graph while the circuit keeps running"
-          onClick={() => setHeld(held ? null : { series, end, csv: csv() })}>Hold</button>
+        <button className="btn" aria-pressed={!!activeHeld} disabled={!activeHeld && empty} title="Freeze the graph while the circuit keeps running"
+          onClick={() => setHeld(activeHeld ? null : { series, end, csv: csv() })}>Hold</button>
         <div className="ml-auto flex items-center gap-1">
           <button className="btn" title="Background of the graph and of saved pictures"
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light' : 'Dark'}</button>
           <span className="ml-1 text-muted">Export</span>
-          <button className="btn" disabled={empty} onClick={() => downloadPng(svg.current!)}>PNG</button>
-          <button className="btn" disabled={empty} onClick={() => downloadSvg(svg.current!)}>SVG</button>
-          <button className="btn" disabled={empty} onClick={() => downloadCsv(held?.csv ?? csv())}>CSV</button>
+          <button className="btn" disabled={empty} onClick={() => svg.current && downloadPng(svg.current)}>PNG</button>
+          <button className="btn" disabled={empty} onClick={() => svg.current && downloadSvg(svg.current)}>SVG</button>
+          <button className="btn" disabled={empty} onClick={() => downloadCsv(activeHeld?.csv ?? csv())}>CSV</button>
           <button className="btn ml-1" onClick={() => setLarge(!large)}>{large ? 'Dock' : 'Enlarge'}</button>
           <button className="btn" onClick={closeGraph}>Close</button>
         </div>
@@ -126,9 +129,9 @@ function Panel() {
           ))}
         </ul>
       )}
-      <div ref={body} className="relative min-h-0 flex-1 overflow-hidden">
+      <div ref={body} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         {traces.length > 0 && size.width > 0 && (
-          <div className="absolute inset-0">
+          <div className="absolute inset-x-0 top-0">
             <GraphChart svgRef={svg} series={series} window={graph.window} end={end} theme={theme}
               width={size.width} height={Math.max(160, size.height)} />
           </div>

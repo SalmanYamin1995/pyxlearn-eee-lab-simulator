@@ -12,6 +12,7 @@ const GMIN = 1e-10
 export class Mna {
   private lu: LU | null = null
   private signature: number[] = []
+  private open: boolean[] = []
   private readonly sources: Extract<Branch, { kind: 'V' }>[]
   private readonly size: number
   private readonly rhs: Float64Array
@@ -58,6 +59,7 @@ export class Mna {
       if (b.kind === 'V' ? !b.cc : b.g > 0) paths.union(slot(b.a), slot(b.b))
     }
     for (let i = 0; i < this.nodeCount; i++) if (paths.find(i) !== paths.find(reference)) m[i * n + i] = GMIN
+    this.open = this.sources.map((s) => s.cc && paths.find(slot(s.a)) !== paths.find(slot(s.b)))
     let row = this.nodeCount
     for (const b of this.branches) {
       if (b.kind !== 'V') {
@@ -96,13 +98,14 @@ export class Mna {
 
       let switched = false
       row = this.nodeCount
-      for (const s of this.sources) {
+      for (let idx = 0; idx < this.sources.length; idx++) {
+        const s = this.sources[idx]
         s.i = this.x[row++]
         s.v = this.voltage(s.a) - this.voltage(s.b)
         if (!s.cc && s.i > s.limit * (1 + 1e-9) + 1e-8) {
           s.cc = true
           switched = true
-        } else if (s.cc && s.v > s.emf - s.r * s.limit + 1e-9) {
+        } else if (s.cc && (s.v > s.emf - s.r * s.limit + 1e-9 || (s.limit === 0 && this.open[idx]))) {
           s.cc = false
           switched = true
         }

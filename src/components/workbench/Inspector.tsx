@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { signalsFor } from '../../engine/signals'
 import type { Component, ComponentType } from '../../engine/types'
 import { formatEntry, formatSI, formatValue, parseSI } from '../../engine/units'
@@ -67,17 +67,28 @@ const FIELDS: Record<ComponentType, Field[]> = {
   scope: [],
 }
 
-/** Accepts engineering notation such as 4.7k; commits on Enter or blur and clamps to range. */
+/** Accepts engineering notation such as 4.7k; commits on Enter, blur, or unmount and clamps to range. */
 function NumberField({ value, min, max, onCommit }: { value: number; min: number; max: number; onCommit: (v: number) => void }) {
   const [text, setText] = useState(formatEntry(value))
+  const latest = useRef({ text, value, min, max, onCommit })
+  latest.current = { text, value, min, max, onCommit }
   useEffect(() => setText(formatEntry(value)), [value])
   const commit = () => {
-    const parsed = parseSI(text)
-    if (parsed === null) return setText(formatEntry(value))
-    const next = Math.min(max, Math.max(min, parsed))
+    const { text: t, value: v, min: lo, max: hi, onCommit: save } = latest.current
+    const parsed = parseSI(t)
+    if (parsed === null) return setText(formatEntry(v))
+    const next = Math.min(hi, Math.max(lo, parsed))
     setText(formatEntry(next))
-    if (next !== value) onCommit(next)
+    if (next !== v) save(next)
   }
+  useEffect(() => () => {
+    const { text: t, value: v, min: lo, max: hi, onCommit: save } = latest.current
+    if (t === formatEntry(v)) return
+    const parsed = parseSI(t)
+    if (parsed === null) return
+    const next = Math.min(hi, Math.max(lo, parsed))
+    if (next !== v) save(next)
+  }, [])
   return (
     <input className="field w-full" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit}
       onKeyDown={(e) => e.key === 'Enter' && commit()} />

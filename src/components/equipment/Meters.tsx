@@ -90,8 +90,14 @@ export function Multimeter({ c, reading }: EquipmentProps) {
           const x = Math.sin(rad) * 52
           const y = -Math.cos(rad) * 50
           return (
-            <g key={id} className="cursor-pointer" role="button" aria-label={title}
-              onPointerDown={control(() => setProps(c.id, { mode: id }))}>
+            <g key={id} className="cursor-pointer" role="button" tabIndex={0} aria-label={title}
+              onPointerDown={control(() => setProps(c.id, { mode: id }))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  setProps(c.id, { mode: id })
+                }
+              }}>
               <title>{title}</title>
               <circle cx={x} cy={y} r={12} fill={mode === id ? '#ffb224' : 'transparent'} />
               <Label x={x} y={y + 1} size={11} weight={700} fill={mode === id ? INK : '#e8ecee'}>{name}</Label>

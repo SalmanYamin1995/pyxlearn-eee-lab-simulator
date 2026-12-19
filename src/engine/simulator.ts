@@ -63,6 +63,7 @@ export class Simulator {
   /** one record per channel, each sampled to suit that channel's timebase */
   private scopes = new Map<string, [ScopeBuffer, ScopeBuffer]>()
   private acc = new Map<string, Accumulator>()
+  private prevRms = new Map<string, number>()
   private windowTime = 0
   private wiring = ''
   private electrical = ''
@@ -100,11 +101,12 @@ export class Simulator {
   }
 
   setCircuit(circuit: Circuit): void {
+    const prev = this.circuit
     this.circuit = circuit
     // Moving a part or turning a scope knob changes nothing electrical, so leave the solver alone.
-    // On a breadboard, where a part sits decides what it is connected to.
+    // On a breadboard, where a part sits (and its scale) decides what it is connected to.
     const placement = circuit.components.some((c) => c.type === 'breadboard')
-      ? circuit.components.map((c) => [c.x, c.y, c.rot])
+      ? circuit.components.map((c) => [c.x, c.y, c.rot, c.scale ?? 1])
       : null
     const electrical = JSON.stringify([
       placement,
@@ -123,6 +125,14 @@ export class Simulator {
     const ids = new Set(circuit.components.map((c) => c.id))
     // Part states are kept until reset, so undoing a delete brings back its charge.
     for (const id of this.scopes.keys()) if (!ids.has(id)) this.scopes.delete(id)
+    for (const id of Object.keys(this.readings)) if (!ids.has(id)) delete this.readings[id]
+    // Clear stale meter readings immediately when a multimeter switches ranges.
+    const prevById = new Map(prev.components.map((c) => [c.id, c]))
+    for (const c of circuit.components) {
+      if (c.type === 'multimeter' && prevById.get(c.id)?.props.mode !== c.props.mode) {
+        delete this.readings[c.id]
+      }
+    }
 
     // Rewiring, changing a meter range, or toggling a source starts a fresh measurement window.
     const wiring = JSON.stringify([
@@ -132,6 +142,7 @@ export class Simulator {
     ])
     if (wiring !== this.wiring) {
       this.wiring = wiring
+      this.prevRms.clear()
       this.resetWindow()
     }
   }
@@ -144,6 +155,7 @@ export class Simulator {
     this.recorder.clear()
     this.settle = SETTLE_STEPS
     for (const b of this.branches) if (b.kind === 'V') b.cc = false
+    this.prevRms.clear()
     this.resetWindow()
   }
 
@@ -153,6 +165,19 @@ export class Simulator {
     if (!s) return
     s.blown[index] = false
     s.heat[index] = 0
+    const c = this.circuit.components.find((x) => x.id === comp)
+    if (c) {
+      for (const b of this.branches) {
+        if (b.comp !== comp || b.kind !== 'R') continue
+        if (c.type === 'lampBoard' && b.key === `lamp${index}`) {
+          b.g = 1 / lampResistance(c.props[`v${index}`] as number, c.props[`w${index}`] as number, 0)
+        } else if (c.type === 'resistor') {
+          b.g = 1 / Math.max(1e-3, c.props.resistance as number)
+        } else if (b.key === 'fuse') {
+          b.g = 100
+        }
+      }
+    }
     this.settle = SETTLE_STEPS
     this.publish(false)
   }
@@ -336,6 +361,8 @@ export class Simulator {
 
     if (this.windowTime >= this.windowLength() - dt / 2) {
       this.publish(true)
+      this.prevRms.clear()
+      for (const key of this.acc.keys()) this.prevRms.set(key, this.stats(key).rms)
       this.resetWindow()
     }
   }
@@ -397,8 +424,10 @@ export class Simulator {
           r.current = 0
           r.warning = undefined
           if (!fresh) {
-            r.value = previous.value
-            r.current = previous.current
+            if (c.props.on) {
+              r.value = previous.value
+              r.current = previous.current
+            }
             r.warning = c.props.on || c.props.on2 ? previous.warning : undefined
             break
           }
@@ -477,6 +506,10 @@ export class Simulator {
       r.beep = mode === 'cont' && !live && ohms < 50
       return
     }
+    if (mode === 'off') {
+      r.value = 0
+      return
+    }
     if (fresh) r.value = mode === 'dcv' ? v.mean : mode === 'acv' ? v.ac : mode === 'dca' ? i.mean : mode === 'aca' ? i.ac : 0
     if ((mode === 'dca' || mode === 'aca') && this.state(c.id).blown[0]) r.warning = 'Fuse blown'
   }
@@ -505,9 +538,8 @@ export class Simulator {
     const acDriven = island.some((br) => {
       if (br.kind !== 'V') return false
       const ch = channelOf(br)
-      // Published readings cover CH1 only; CH2 has just the running window.
-      const irms = Math.max(this.stats(`${br.comp}/i${ch}`).rms, ch ? 0 : Math.abs(this.readings[br.comp]?.current ?? 0))
-      const vrms = Math.max(this.stats(`${br.comp}/v${ch}`).rms, ch ? 0 : Math.abs(this.readings[br.comp]?.value ?? 0))
+      const irms = Math.max(this.stats(`${br.comp}/i${ch}`).rms, this.prevRms.get(`${br.comp}/i${ch}`) ?? 0)
+      const vrms = Math.max(this.stats(`${br.comp}/v${ch}`).rms, this.prevRms.get(`${br.comp}/v${ch}`) ?? 0)
       return irms > 1e-6 || (vrms > 5e-3 && ((br.a === a && br.b === b) || (br.a === b && br.b === a)))
     })
     const stored = this.branches.some((br) => {

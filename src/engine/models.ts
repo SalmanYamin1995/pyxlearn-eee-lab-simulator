@@ -95,8 +95,10 @@ export function buildBranches(c: Component, node: (term: string) => number): Bra
       if (p.on) V('pos', 'neg', SUPPLY_R, Math.max(0, p.limit as number))
       break
     case 'funcGen':
-      if (p.on) V('out', 'gnd', FUNCGEN_R, Infinity)
-      if (p.on2) V('out2', 'gnd', FUNCGEN_R, Infinity, 'src2')
+      if (p.power !== false) {
+        if (p.on) V('out', 'gnd', FUNCGEN_R, Infinity)
+        if (p.on2) V('out2', 'gnd', FUNCGEN_R, Infinity, 'src2')
+      }
       break
     case 'resistor':
       R('r', 'a', 'b', Math.max(1e-3, p.resistance as number))

@@ -72,9 +72,14 @@ export class ScopeBuffer {
   /** the level AC coupling takes out, as it stood when SINGLE was pressed */
   private bias = 0
 
+  private trigT = -Infinity
+  private trigY = 0
+
   clear(): void {
     this.head = this.count = this.shot = 0
     this.last = -Infinity
+    this.trigT = -Infinity
+    this.trigY = 0
     this.hit = null
     this.held = false
   }
@@ -86,8 +91,12 @@ export class ScopeBuffer {
 
   push(t: number, ch1: number, ch2: number, interval: number, shot?: Shot): void {
     if ((shot?.id ?? 0) !== this.shot) this.arm(shot)
-    if (this.held || t - this.last < interval * 0.999) return
-    if (shot && this.hit === null && this.count) this.catch(shot, t, shot.source === 'ch1' ? ch1 : ch2)
+    if (this.held) return
+    const srcY = shot?.source === 'ch2' ? ch2 : ch1
+    if (shot && this.hit === null && this.trigT > -Infinity) this.catch(shot, t, srcY)
+    this.trigT = t
+    this.trigY = srcY
+    if (t - this.last < interval * 0.999) return
     this.last = t
     this.t[this.head] = t
     this.a[this.head] = ch1
@@ -102,6 +111,8 @@ export class ScopeBuffer {
     this.hit = null
     this.held = false
     this.bias = 0
+    this.trigT = -Infinity
+    this.trigY = 0
     if (shot?.coupling !== 'ac' || !this.count) return
     const data = shot.source === 'ch1' ? this.a : this.b
     let sum = 0
@@ -111,9 +122,8 @@ export class ScopeBuffer {
 
   private catch(shot: Shot, t1: number, y1: number): void {
     if (shot.coupling === 'gnd') return
-    const prev = (this.head - 1 + CAPACITY) % CAPACITY
-    const t0 = this.t[prev]
-    const y0 = (shot.source === 'ch1' ? this.a : this.b)[prev]
+    const t0 = this.trigT
+    const y0 = this.trigY
     const level = shot.level + this.bias
     if (shot.rising ? y0 < level && y1 >= level : y0 > level && y1 <= level) {
       this.hit = t0 + ((level - y0) / (y1 - y0)) * (t1 - t0)
@@ -205,6 +215,16 @@ export function mathTrace(view: ScopeView, p: Settings): { t: number[]; v: numbe
   const shift = trigger('ch2') - trigger('ch1')
   const times = view.t.ch2
   const out = { t: [] as number[], v: [] as number[] }
+  if (!times.length) return out
+  if (times.length === 1) {
+    view.t.ch1.forEach((t, i) => {
+      if (Math.abs(t + shift - times[0]) <= 1e-12) {
+        out.t.push(t)
+        out.v.push(view.ch1[i] + sum * view.ch2[0])
+      }
+    })
+    return out
+  }
   let k = 1
   view.t.ch1.forEach((t, i) => {
     const want = t + shift
@@ -219,6 +239,7 @@ export function mathTrace(view: ScopeView, p: Settings): { t: number[]; v: numbe
 
 /** Amplitude, true RMS and frequency (from rising mean crossings with hysteresis). */
 export function measure(t: number[], y: number[]): ChannelStats {
+  if (!y.length) return { vpp: 0, vrms: 0, mean: 0, freq: null }
   let min = Infinity
   let max = -Infinity
   let sum = 0
@@ -303,5 +324,6 @@ export const runStop = (p: Settings, view: ScopeView | null) => ({
   single: 0,
 })
 
+let nextShot = 0
 /** SINGLE: arm for one acquisition. */
-export const singleShot = () => ({ single: Date.now(), frozen: false })
+export const singleShot = () => ({ single: (nextShot = Math.max(Date.now(), nextShot + 1)), frozen: false })

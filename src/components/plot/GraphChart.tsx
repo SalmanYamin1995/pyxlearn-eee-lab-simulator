@@ -83,6 +83,7 @@ export function GraphChart({ series, window, end, width, height, theme, svgRef }
     return { ...g, min, max, scale, symbol, y0, y, legendTop: y0 - g.header }
   })
   const bottom = top
+  const svgHeight = Math.max(height, bottom + BOTTOM)
 
   const seconds = hover === null ? null : start + ((hover - LEFT) / plotW) * window
   const marks = seconds === null ? [] : panels.flatMap((p) => p.members.flatMap((s) => {
@@ -92,14 +93,14 @@ export function GraphChart({ series, window, end, width, height, theme, svgRef }
 
   return (
     <div className="relative">
-      <svg ref={svgRef} width={width} height={height} viewBox={`0 0 ${width} ${height}`} fontFamily={FONT} fontSize={11}
+      <svg ref={svgRef} width={width} height={svgHeight} viewBox={`0 0 ${width} ${svgHeight}`} fontFamily={FONT} fontSize={11}
         role="img" aria-label="Graph of the selected signals against time"
         onPointerMove={(e) => {
           const px = e.clientX - e.currentTarget.getBoundingClientRect().left
           setHover(px >= LEFT && px <= LEFT + plotW ? px : null)
         }}
         onPointerLeave={() => setHover(null)}>
-        <rect width={width} height={height} fill={colors.surface} />
+        <rect width={width} height={svgHeight} fill={colors.surface} />
         {panels.map((p) => (
           <g key={p.unit}>
             <text x={LEFT} y={p.legendTop + 18} fill={colors.text} fontSize={12} fontWeight={600}>

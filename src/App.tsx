@@ -25,7 +25,7 @@ function useSimulationLoop() {
         sim.advance(elapsed)
         lab.tick()
       }
-      const beep = lab.sound && lab.running && Object.values(sim.readings).some((r) => r.beep)
+      const beep = lab.sound && lab.running && lab.components.some((c) => sim.readings[c.id]?.beep)
       if (beep && !audio) {
         try {
           const ctx = new AudioContext()
@@ -57,15 +57,16 @@ function useShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       // An open dialog has the keyboard: nothing typed in it should reach the parts behind.
-      if (target?.closest?.('dialog')) return
+      if (target?.closest?.('dialog') || document.querySelector('dialog[open]')) return
       const lab = useLab.getState()
       // These belong to the bench everywhere but in a box being typed in. A focused dropdown or slider
       // has no text of its own: left to itself, Ctrl+A there would select the whole page's.
       // On a non-Latin keyboard layout e.key is that layout's letter, so fall back to which key was pressed.
       const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : (e.code ?? '').replace('Key', '').toLowerCase()
-      const combo = (e.ctrlKey || e.metaKey) && !e.altKey ? letter : ''
+      const combo = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey ? letter : ''
+      const inTextBox = Boolean(target?.closest?.('textarea, input:not([type=range], [type=checkbox], [type=file])'))
       if (['a', 'c', 'v', 'd'].includes(combo)) {
-        if (target?.closest?.('textarea, input:not([type=range], [type=checkbox], [type=file])')) return
+        if (inTextBox) return
         // Text the user has picked out on the page is still theirs to copy.
         if (combo === 'c' && (window.getSelection()?.toString() || !selectedIds(lab.selected).length)) return
         e.preventDefault() // Ctrl+D would otherwise bookmark the page
@@ -76,15 +77,15 @@ function useShortcuts() {
         else lab.duplicate()
         return
       }
-      if (target?.closest?.('input, select, textarea')) return
+      if (inTextBox) return
       if (combo === 'z') {
         e.preventDefault()
         lab.undo()
-      } else if (e.key === 'Delete' || e.key === 'Backspace') lab.removeSelected()
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey) lab.removeSelected()
       else if (e.key === 'Escape') {
         lab.cancelWire()
         lab.select(null)
-      } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey && lab.selected?.kind === 'comp' && !lab.selected.others) {
+      } else if (letter === 'r' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && lab.selected?.kind === 'comp' && !lab.selected.others) {
         lab.rotate(lab.selected.id)
       }
     }
@@ -108,8 +109,8 @@ export default function App() {
         <Toolbar />
         <div className="flex min-h-0 flex-1">
           <Tray />
-          <main className="relative flex min-w-0 flex-1">
-            <div className="relative flex min-w-0 flex-1 flex-col">
+          <main className="relative flex min-h-0 min-w-0 flex-1">
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               <div className="relative min-h-0 flex-1">
                 <Workbench />
                 <BenchOverlay />

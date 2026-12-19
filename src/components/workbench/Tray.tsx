@@ -19,14 +19,14 @@ const GROUPS: [string, ComponentType[]][] = [
 /** Click-to-place: the middle of the visible bench, nudged until the spot is free. */
 function place(type: ComponentType) {
   const { view, components, add } = useLab.getState()
-  const sizeOf = (t: ComponentType, rot: number) => {
+  const sizeOf = (t: ComponentType, rot: number, scale = 1) => {
     const { w, h } = GEOMETRY[t]
-    return rot % 180 ? [h, w] : [w, h]
+    return rot % 180 ? [h * scale, w * scale] : [w * scale, h * scale]
   }
   const [nw, nh] = sizeOf(type, 0)
   const overlaps = (px: number, py: number) =>
     components.some((c) => {
-      const [cw, ch] = sizeOf(c.type, c.rot)
+      const [cw, ch] = sizeOf(c.type, c.rot, c.scale ?? 1)
       return Math.abs(c.x - px) < (cw + nw) / 2 + 20 && Math.abs(c.y - py) < (ch + nh) / 2 + 20
     })
   let x = -view.x / view.k

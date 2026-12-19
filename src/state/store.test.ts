@@ -299,3 +299,68 @@ describe('repair', () => {
     expect(sim.readings.r.warning).toBeUndefined()
   })
 })
+
+describe('store regression fixes', () => {
+  it('prunes deleted components from graph traces', () => {
+    lab().load(PRESETS[0].circuit())
+    lab().showGraph('r1')
+    expect(lab().graph.traces.some((t) => t.comp === 'r1')).toBe(true)
+    lab().select({ kind: 'comp', id: 'r1' })
+    lab().removeSelected()
+    expect(lab().graph.traces.some((t) => t.comp === 'r1')).toBe(false)
+  })
+
+  it('rotates plugged-in parts together with a breadboard', () => {
+    lab().load(circuit({}, []))
+    lab().add('breadboard', 0, 0)
+    lab().add('resistor', 0, -60)
+    const board = lab().components.find((c) => c.type === 'breadboard')!
+    const resistor = lab().components.find((c) => c.type === 'resistor')!
+    lab().rotate(board.id)
+    const rotated = lab().components.find((c) => c.id === resistor.id)!
+    expect(rotated.rot).toBe(90)
+    expect(rotated.x).toBe(60)
+    expect(rotated.y).toBe(0)
+  })
+
+  it('refreshes readings and loadId when undoing load() while paused', () => {
+    lab().load(PRESETS[0].circuit())
+    sim.advance(0.1)
+    lab().set({ running: false })
+    const beforeLoadId = lab().loadId
+    lab().load(PRESETS[1].circuit())
+    expect(lab().loadId).toBe(beforeLoadId + 1)
+    lab().undo()
+    expect(lab().loadId).toBe(beforeLoadId + 2)
+    expect(sim.readings.dmm?.value).toBeCloseTo(8.25, 1)
+  })
+
+  it('places all preset components on the 20-unit grid', () => {
+    for (const preset of PRESETS) {
+      for (const c of preset.circuit().components) {
+        expect(Math.abs(c.x % 20)).toBe(0)
+        expect(Math.abs(c.y % 20)).toBe(0)
+      }
+    }
+  })
+
+  it('clears pending wire on add(), focus(), include(), toggle(), and selectRange()', () => {
+    lab().load(PRESETS[0].circuit())
+    const arm = () => lab().connect({ comp: 'r1', term: 'a' })
+    arm()
+    lab().add('resistor', 0, 0)
+    expect(lab().pending).toBeNull()
+    arm()
+    lab().focus('r1')
+    expect(lab().pending).toBeNull()
+    arm()
+    lab().include('r2')
+    expect(lab().pending).toBeNull()
+    arm()
+    lab().toggle('r2')
+    expect(lab().pending).toBeNull()
+    arm()
+    lab().selectRange('r2', ['r1', 'r2'])
+    expect(lab().pending).toBeNull()
+  })
+})

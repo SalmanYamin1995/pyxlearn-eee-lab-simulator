@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { parseCircuit, serializeCircuit } from '../../engine/io'
 import type { WireColor } from '../../engine/types'
 import { useLab } from '../../state/store'
@@ -43,7 +43,24 @@ export function Toolbar() {
   const graphing = useLab((s) => s.graph.open)
   const { set, step, reset, undo, clearWires, load, setWireColor, showGraph, closeGraph } = useLab.getState()
   const file = useRef<HTMLInputElement>(null)
+  const helpRef = useRef<HTMLDivElement>(null)
   const [help, setHelp] = useState(false)
+
+  useEffect(() => {
+    if (!help) return
+    const onDown = (e: PointerEvent) => {
+      if (!helpRef.current?.contains(e.target as Node)) setHelp(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHelp(false)
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [help])
 
   return (
     <header className="relative flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel px-3 py-2 text-sm">
@@ -88,7 +105,19 @@ export function Toolbar() {
         <button className="btn" aria-pressed={sound} title="Continuity beeper" onClick={() => set({ sound: !sound })}>
           {sound ? '🔊' : '🔇'} Beeper
         </button>
-        <button className="btn" aria-expanded={help} onClick={() => setHelp(!help)}>? Help</button>
+        <div ref={helpRef} className="relative">
+          <button className="btn" aria-expanded={help} onClick={() => setHelp(!help)}>? Help</button>
+          {help && (
+            <dl className="absolute right-0 top-full z-30 mt-1 grid w-md grid-cols-[8rem_1fr] gap-x-3 gap-y-1 rounded border border-line bg-panel p-3">
+              {HELP.map(([term, text]) => (
+                <div key={term} className="contents">
+                  <dt className="font-semibold">{term}</dt>
+                  <dd className="text-muted">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
         <input ref={file} type="file" accept=".json,application/json" hidden
           onChange={async (e) => {
             const chosen = e.target.files?.[0]
@@ -101,17 +130,6 @@ export function Toolbar() {
             }
           }} />
       </div>
-
-      {help && (
-        <dl className="absolute right-3 top-full z-30 mt-1 grid w-md grid-cols-[8rem_1fr] gap-x-3 gap-y-1 rounded border border-line bg-panel p-3">
-          {HELP.map(([term, text]) => (
-            <div key={term} className="contents">
-              <dt className="font-semibold">{term}</dt>
-              <dd className="text-muted">{text}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
     </header>
   )
 }
