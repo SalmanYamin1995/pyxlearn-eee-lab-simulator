@@ -1,5 +1,6 @@
 export type ComponentType =
   | 'breadboard' | 'dcSupply' | 'funcGen' | 'resistor' | 'pot' | 'lampBoard' | 'capacitor' | 'inductor'
+  | 'diode' | 'zener' | 'led'
   | 'spst' | 'spdt' | 'dpst' | 'dpdt' | 'pushNO' | 'pushNC'
   | 'ammeter' | 'voltmeter' | 'multimeter' | 'scope'
 

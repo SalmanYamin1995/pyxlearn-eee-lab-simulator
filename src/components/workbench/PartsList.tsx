@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import type { Component } from '../../engine/types'
 import { formatSI } from '../../engine/units'
 import { componentName, selectedIds, useLab } from '../../state/store'
@@ -13,6 +13,9 @@ function detail(c: Component): string {
     case 'capacitor': return formatSI(p.capacitance as number, 'F')
     case 'inductor': return formatSI(p.inductance as number, 'H')
     case 'dcSupply': return formatSI(p.voltage as number, 'V')
+    case 'diode': return p.model as string
+    case 'zener': return formatSI(p.vz as number, 'V')
+    case 'led': return p.color as string
     default: return ''
   }
 }
@@ -24,7 +27,10 @@ export function PartsList() {
   const focus = useLab((s) => s.focus)
   const toggle = useLab((s) => s.toggle)
   const selectRange = useLab((s) => s.selectRange)
-  const [open, setOpen] = useState(true)
+  const experiment = useLab((s) => s.experiment)
+  const [open, setOpen] = useState(!experiment)
+  // The instructions take up room beside the bench, so give some back.
+  useEffect(() => setOpen(!experiment), [experiment])
   if (!components.length) return null
 
   const count: Record<string, number> = {}

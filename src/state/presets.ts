@@ -136,4 +136,63 @@ export const PRESETS = [
       ],
     ),
   },
+  {
+    name: 'LED and resistor',
+    circuit: build(
+      [
+        ['v', 'dcSupply', -340, 0, { voltage: 5 }],
+        ['r', 'resistor', -40, -100, { resistance: 150 }],
+        ['d', 'led', 140, -100, { color: 'red' }],
+        ['amm', 'ammeter', 340, 0],
+      ],
+      [
+        ['v.pos', 'r.a', 'red'],
+        ['r.b', 'd.a', 'yellow'],
+        ['d.k', 'amm.pos', 'yellow'],
+        ['amm.neg', 'v.neg', 'black'],
+      ],
+    ),
+  },
+  {
+    name: 'Half-wave rectifier',
+    circuit: build(
+      [
+        ['g', 'funcGen', -560, -40, { vpp: 20, freq: 50 }],
+        ['d', 'diode', -120, -120],
+        ['sw', 'spst', 60, -20],
+        ['c', 'capacitor', 60, 80, { capacitance: 1e-5 }],
+        ['r', 'resistor', 60, 180, { resistance: 10000 }],
+        ['s', 'scope', 660, -20, { tdiv: 0.01, tdiv2: 0.01, vdiv1: 5, vdiv2: 5 }],
+      ],
+      [
+        ['g.out', 'd.a', 'red'],
+        ['d.k', 'sw.b', 'yellow'],
+        ['sw.a', 'c.a', 'yellow'],
+        ['sw.b', 'r.b', 'yellow'],
+        ['c.b', 'g.gnd', 'black'],
+        ['r.a', 'g.gnd', 'black'],
+        ['s.ch1', 'g.out', 'yellow'],
+        ['s.ch2', 'd.k', 'blue'],
+        ['s.gnd', 'g.gnd', 'black'],
+      ],
+    ),
+  },
+  {
+    name: 'Zener regulator',
+    circuit: build(
+      [
+        ['v', 'dcSupply', -340, 0, { voltage: 12 }],
+        ['r', 'resistor', -40, -100, { resistance: 470, rating: 1 }],
+        ['z', 'zener', 40, 60, { vz: 5.1 }],
+        ['vm', 'voltmeter', 360, -20],
+      ],
+      [
+        ['v.pos', 'r.a', 'red'],
+        ['r.b', 'z.k', 'yellow'],
+        ['z.a', 'v.neg', 'black'],
+        ['vm.pos', 'z.k', 'blue'],
+        ['vm.neg', 'z.a', 'green'],
+      ],
+    ),
+  },
 ]

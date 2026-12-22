@@ -6,7 +6,7 @@ import { ContextMenu } from './components/workbench/ContextMenu'
 import { Inspector } from './components/workbench/Inspector'
 import { PartsList } from './components/workbench/PartsList'
 import { Toolbar } from './components/workbench/Toolbar'
-import { Tray } from './components/workbench/Tray'
+import { SideColumn } from './components/workbench/SideColumn'
 import { Workbench } from './components/workbench/Workbench'
 import { selectedIds, sim, useLab } from './state/store'
 
@@ -78,9 +78,12 @@ function useShortcuts() {
         return
       }
       if (inTextBox) return
-      if (combo === 'z') {
+      // Redo is Ctrl+Y, or Ctrl+Shift+Z as on a Mac.
+      const redo = combo === 'y' || ((e.ctrlKey || e.metaKey) && !e.altKey && e.shiftKey && letter === 'z')
+      if (combo === 'z' || redo) {
         e.preventDefault()
-        lab.undo()
+        if (redo) lab.redo()
+        else lab.undo()
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey) lab.removeSelected()
       else if (e.key === 'Escape') {
         lab.cancelWire()
@@ -108,7 +111,7 @@ export default function App() {
       <div className="flex h-full flex-col small-screen:invisible small-screen:fixed small-screen:inset-0 small-screen:overflow-hidden">
         <Toolbar />
         <div className="flex min-h-0 flex-1">
-          <Tray />
+          <SideColumn />
           <main className="relative flex min-h-0 min-w-0 flex-1">
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               <div className="relative min-h-0 flex-1">

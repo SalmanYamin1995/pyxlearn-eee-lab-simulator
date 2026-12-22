@@ -1,4 +1,5 @@
 import type { Point, Row } from '../../engine/recorder'
+import type { ResponsePoint } from '../../engine/response'
 
 /** Round tick positions covering [min, max], about `count` of them. */
 export function ticks(min: number, max: number, count: number): number[] {
@@ -32,6 +33,30 @@ export function range(lines: Point[][]): [number, number] {
   const pad = (max - min) * 0.08
   return [min < 0 ? min - pad : 0, max > 0 ? max + pad : 0]
 }
+
+/** Lines for a logarithmic axis: every 1 to 9 of each decade, with the decades themselves major. */
+export function logTicks(from: number, to: number): { f: number; major: boolean }[] {
+  const out: { f: number; major: boolean }[] = []
+  for (let e = Math.floor(Math.log10(from) + 1e-9); 10 ** e <= to * 1.0001; e++) {
+    for (let m = 1; m < 10; m++) {
+      const f = Number(`${m}e${e}`)
+      if (f >= from * 0.9999 && f <= to * 1.0001) out.push({ f, major: m === 1 })
+    }
+  }
+  return out
+}
+
+/** A y range fitted to the values, never narrower than `least` so that a flat line looks flat. */
+export function spread(values: number[], least: number): [number, number] {
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const pad = Math.max((max - min) * 0.08, (least - (max - min)) / 2)
+  return [min - pad, max + pad]
+}
+
+export const responseCsv = (points: ResponsePoint[]): string =>
+  '\ufeff' + ['frequency (Hz),gain (dB),phase (degrees)',
+    ...points.map((p) => [p.f, p.gainDb, p.phase].map((v) => Number(v.toPrecision(7))).join(','))].join('\r\n') + '\r\n'
 
 const quote = (text: string) => (/[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text)
 

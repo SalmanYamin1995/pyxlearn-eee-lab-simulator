@@ -29,12 +29,14 @@ export const MAX_TRACES = 8
 
 export interface Graph {
   open: boolean
+  /** signals over time, or gain and phase over frequency */
+  mode: 'time' | 'frequency'
   window: number
   /** `slot` picks the colour and stays with the trace while others come and go */
   traces: (Trace & { slot: number })[]
 }
 
-const NO_GRAPH: Graph = { open: false, window: 5, traces: [] }
+const NO_GRAPH: Graph = { open: false, mode: 'time', window: 5, traces: [] }
 
 /** A few periods of the slowest generator, or a few seconds of a steady circuit. */
 function fittingWindow(components: Component[]): number {
@@ -57,6 +59,8 @@ function withTrace(graph: Graph, components: Component[], comp: string, signal: 
     traces: [...traces, { comp, signal, slot }],
   }
 }
+
+type Past = Circuit & { loaded?: boolean }
 
 interface LabState extends Circuit {
   selected: Selection
@@ -82,11 +86,21 @@ interface LabState extends Circuit {
   frame: number
   scopeId: string | null
   message: string
-  /** earlier circuits, newest last */
-  past: (Circuit & { loaded?: boolean })[]
+  /** something worth knowing that is not a problem */
+  notice: string
+  /** guided experiment that is open */
+  experiment: string | null
+  /** what has been typed into each experiment, by its id */
+  answers: Record<string, string[]>
+  answer: (experiment: string, question: number, text: string) => void
+  /** earlier circuits, newest last; `loaded` when a whole circuit was opened after it */
+  past: Past[]
+  /** circuits taken back by undo, next one last */
+  future: Past[]
   /** remember the circuit before a change so it can be undone */
   record: () => void
   undo: () => void
+  redo: () => void
   add: (type: ComponentType, x: number, y: number) => void
   move: (id: string, x: number, y: number) => void
   setProps: (id: string, patch: Props) => void
@@ -99,6 +113,7 @@ interface LabState extends Circuit {
   /** open the graph panel, plotting this part if it is not on it yet */
   showGraph: (comp?: string) => void
   closeGraph: () => void
+  setGraphMode: (mode: Graph['mode']) => void
   addTrace: (comp: string, signal: string) => void
   removeTrace: (comp: string, signal: string) => void
   setGraphWindow: (window: number) => void
@@ -121,11 +136,20 @@ interface LabState extends Circuit {
   reset: () => void
   repair: (id: string, index?: number) => void
   tick: () => void
-  set: (patch: Partial<Pick<LabState, 'running' | 'ortho' | 'sound' | 'view' | 'autoFit' | 'scopeId' | 'message'>>) => void
+  set: (patch: Partial<Pick<LabState, 'running' | 'ortho' | 'sound' | 'view' | 'autoFit' | 'scopeId' | 'message' | 'notice' | 'experiment' | 'answers'>>) => void
 }
 
 let serial = 0
 const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(serial++).toString(36)}`
+
+/** Changes to the same setting closer together than this are one step to undo, such as a turn of a knob. */
+const SAME_EDIT_MS = 800
+
+/** Push buttons let go of: being held is the pointer's doing, not part of the circuit. */
+export const released = (components: Component[]): Component[] =>
+  components.some((c) => c.props.pressed)
+    ? components.map((c) => (c.props.pressed ? { ...c, props: { ...c.props, pressed: false } } : c))
+    : components
 
 /** How far a pasted copy lands from its original. */
 const PASTE_STEP = 2 * GRID
@@ -165,6 +189,40 @@ export const useLab = create<LabState>((set, get) => {
       scopeId: s.scopeId ?? firstScope(more.components),
     }))
   }
+  /** The setting last changed, and when, so that a run of changes to it is undone as one. */
+  let lastEdit = { what: '', at: 0 }
+
+  /** Take the newest circuit off one side of the history, putting the present one on the other. */
+  const travel = (from: 'past' | 'future', to: 'past' | 'future') => {
+    const next = get()[from].at(-1)
+    if (!next) return
+    lastEdit = { what: '', at: 0 }
+    const { loaded, wires } = next
+    const components = released(next.components)
+    if (loaded) sim.reset()
+    set((s) => {
+      const kept = components.some((c) => c.id === s.scopeId)
+      const traces = s.graph.traces.filter((t) => components.some((c) => c.id === t.comp))
+      const graph = traces.length === s.graph.traces.length ? s.graph : { ...s.graph, traces }
+      return {
+        components,
+        wires,
+        [from]: s[from].slice(0, -1),
+        [to]: [...s[to], { components: s.components, wires: s.wires, loaded }],
+        selected: null,
+        pending: null,
+        notice: '',
+        graph,
+        scopeId: kept ? s.scopeId : firstScope(components),
+        ...(loaded ? { autoFit: true, loadId: s.loadId + 1 } : {}),
+      }
+    })
+    if (loaded) {
+      sim.advance(0.02)
+      get().tick()
+    }
+  }
+
   return {
   ...PRESETS[0].circuit(),
   selected: null,
@@ -181,16 +239,26 @@ export const useLab = create<LabState>((set, get) => {
   frame: 0,
   scopeId: null,
   message: '',
+  notice: '',
+  experiment: null,
+  answers: {},
+  answer: (experiment, question, text) =>
+    set((s) => {
+      const typed = [...(s.answers[experiment] ?? [])]
+      typed[question] = text
+      return { answers: { ...s.answers, [experiment]: Array.from(typed, (t) => t ?? '') } }
+    }),
 
   graph: NO_GRAPH,
   showGraph: (comp) =>
     set((s) => {
-      const graph = { ...s.graph, open: true }
+      const graph = { ...s.graph, open: true, ...(comp ? { mode: 'time' as const } : {}) }
       const c = s.components.find((o) => o.id === comp)
       const first = c && signalsFor(c)[0]
       if (!c || !first || graph.traces.some((t) => t.comp === c.id)) return { graph }
       return { graph: withTrace(graph, s.components, c.id, first.id) }
     }),
+  setGraphMode: (mode) => set((s) => ({ graph: { ...s.graph, mode } })),
   closeGraph: () => set((s) => ({ graph: { ...s.graph, open: false } })),
   addTrace: (comp, signal) => set((s) => ({ graph: withTrace(s.graph, s.components, comp, signal) })),
   removeTrace: (comp, signal) =>
@@ -198,32 +266,13 @@ export const useLab = create<LabState>((set, get) => {
   setGraphWindow: (window) => set((s) => ({ graph: { ...s.graph, window } })),
 
   past: [],
-  record: () => set((s) => ({ past: [...s.past.slice(-49), { components: s.components, wires: s.wires }] })),
-  undo: () => {
-    const prev = get().past[get().past.length - 1]
-    if (!prev) return
-    const { loaded, components, wires } = prev
-    if (loaded) sim.reset()
-    set((s) => {
-      const kept = components.some((c) => c.id === s.scopeId)
-      const traces = s.graph.traces.filter((t) => components.some((c) => c.id === t.comp))
-      const graph = traces.length === s.graph.traces.length ? s.graph : { ...s.graph, traces }
-      return {
-        components,
-        wires,
-        past: s.past.slice(0, -1),
-        selected: null,
-        pending: null,
-        graph,
-        scopeId: kept ? s.scopeId : firstScope(components),
-        ...(loaded ? { autoFit: true, loadId: s.loadId + 1 } : {}),
-      }
-    })
-    if (loaded) {
-      sim.advance(0.02)
-      get().tick()
-    }
+  future: [],
+  record: () => {
+    lastEdit = { what: '', at: 0 }
+    set((s) => ({ past: [...s.past.slice(-49), { components: s.components, wires: s.wires }], future: [], notice: '' }))
   },
+  undo: () => travel('past', 'future'),
+  redo: () => travel('future', 'past'),
 
   add: (type, x, y) => {
     get().record()
@@ -255,10 +304,20 @@ export const useLab = create<LabState>((set, get) => {
       // under stay beneath it and are neither picked up nor connected.
       return { components: [...rest, ...s.components.filter((o) => picked.has(o.id)).map(shift)] }
     }),
-  setProps: (id, patch) =>
+  setProps: (id, patch) => {
+    const part = get().components.find((c) => c.id === id)
+    const changed = part ? Object.keys(patch).filter((k) => part.props[k] !== patch[k]) : []
+    if (!changed.length) return
+    if (changed.some((k) => k !== 'pressed')) {
+      const what = [id, ...changed].join()
+      const at = Date.now()
+      if (what !== lastEdit.what || at - lastEdit.at > SAME_EDIT_MS) get().record()
+      lastEdit = { what, at }
+    }
     set((s) => ({
       components: s.components.map((c) => (c.id === id ? { ...c, props: { ...c.props, ...patch } } : c)),
-    })),
+    }))
+  },
   rotate: (id) => {
     get().record()
     set((s) => {
@@ -364,19 +423,23 @@ export const useLab = create<LabState>((set, get) => {
     set({ pending: null, wires: exists ? wires : [...wires, wire] })
   },
   cancelWire: () => set({ pending: null }),
-  setWireColor: (wireColor) =>
+  setWireColor: (wireColor) => {
+    const { selected, wires } = get()
+    if (selected?.kind === 'wire' && wires.some((w) => w.id === selected.id && w.color !== wireColor)) get().record()
     set((s) => ({
       wireColor,
       wires: s.selected?.kind === 'wire'
         ? s.wires.map((w) => (w.id === s.selected!.id ? { ...w, color: wireColor } : w))
         : s.wires,
-    })),
+    }))
+  },
   clearWires: () => {
     if (get().wires.length) get().record()
     set({ wires: [], pending: null, selected: null })
   },
   load: (c) => {
-    set((s) => ({ past: [...s.past.slice(-49), { components: s.components, wires: s.wires, loaded: true }] }))
+    get().record()
+    set((s) => ({ past: [...s.past.slice(0, -1), { ...s.past.at(-1)!, loaded: true }] }))
     sim.reset()
     set({
       components: c.components,
@@ -416,7 +479,7 @@ export const useLab = create<LabState>((set, get) => {
 sim.setCircuit(useLab.getState())
 useLab.subscribe((s, previous) => {
   if (s.components !== previous.components || s.wires !== previous.wires) sim.setCircuit(s)
-  if (s.graph !== previous.graph) sim.watch(s.graph.open ? s.graph.traces : [], s.graph.window)
+  if (s.graph !== previous.graph) sim.watch(s.graph.open && s.graph.mode === 'time' ? s.graph.traces : [], s.graph.window)
 })
 
 export const componentName = (c: Component) => CATALOG[c.type].name

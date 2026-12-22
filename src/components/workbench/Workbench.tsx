@@ -59,7 +59,7 @@ export function Workbench() {
 
   // Refits when a circuit is loaded or the bench is resized, not while parts are being edited.
   useEffect(() => {
-    const { components: parts, set } = useLab.getState()
+    const { components: parts, set, experiment } = useLab.getState()
     if (!autoFit || !parts.length) return
     const half = (c: (typeof parts)[number]) => {
       return halfSize(c)
@@ -69,7 +69,7 @@ export function Workbench() {
     const top = Math.min(...parts.map((c) => c.y - half(c)[1]))
     const bottom = Math.max(...parts.map((c) => c.y + half(c)[1]))
     // Keep clear of the parts list down the left side, where the bench is wide enough to spare it.
-    const inset = size.w > 600 ? 220 : 0
+    const inset = size.w > 600 && !experiment ? 220 : 0
     const k = Math.min(1.2, Math.max(0.3, Math.min((size.w - inset) / (right - left + 80), size.h / (bottom - top + 100))))
     set({ view: { k, x: (-(left + right) / 2) * k + inset / 2, y: (-(top + bottom) / 2) * k } })
   }, [autoFit, size, loadId])

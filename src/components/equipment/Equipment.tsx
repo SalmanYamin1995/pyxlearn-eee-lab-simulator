@@ -6,6 +6,7 @@ import { Breadboard } from './Breadboard'
 import { BAKELITE, PORCELAIN, PORCELAIN_EDGE, WOOD, WOOD_EDGE } from './materials'
 import { Multimeter, PanelMeter } from './Meters'
 import { TekScope } from './TekScope'
+import { Diode, Led } from './Diodes'
 import { Capacitor, Inductor, LampBoard, Pot, Resistor } from './Passives'
 import { FuncGen } from './FunctionGenerator'
 import { DcSupply } from './Sources'
@@ -15,7 +16,7 @@ import type { EquipmentProps } from './types'
 const FACES: Record<ComponentType, ReactComponent<EquipmentProps>> = {
   breadboard: Breadboard,
   dcSupply: DcSupply, funcGen: FuncGen, resistor: Resistor, pot: Pot, lampBoard: LampBoard,
-  capacitor: Capacitor, inductor: Inductor,
+  capacitor: Capacitor, inductor: Inductor, diode: Diode, zener: Diode, led: Led,
   spst: Switch, spdt: Switch, dpst: Switch, dpdt: Switch, pushNO: PushButton, pushNC: PushButton,
   ammeter: PanelMeter, voltmeter: PanelMeter, multimeter: Multimeter, scope: TekScope,
 }
@@ -25,6 +26,7 @@ const CASE: Record<ComponentType, [fill: string, edge: string]> = {
   dcSupply: ['#efefec', '#b4b4ae'], funcGen: ['#e9ebec', '#9ea3a7'], resistor: ['transparent', 'none'],
   pot: ['#ddd7c4', '#8d8672'], lampBoard: [WOOD, WOOD_EDGE],
   capacitor: ['transparent', 'none'], inductor: ['transparent', 'none'],
+  diode: ['transparent', 'none'], zener: ['transparent', 'none'], led: ['transparent', 'none'],
   spst: [PORCELAIN, PORCELAIN_EDGE], spdt: [PORCELAIN, PORCELAIN_EDGE],
   dpst: [PORCELAIN, PORCELAIN_EDGE], dpdt: [PORCELAIN, PORCELAIN_EDGE],
   pushNO: ['#ddd7c4', '#8d8672'], pushNC: ['#ddd7c4', '#8d8672'],

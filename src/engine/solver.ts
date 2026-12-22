@@ -1,9 +1,26 @@
+import { junctionCurrent, limitJunction } from './diode'
 import { LU } from './matrix'
 import { UnionFind } from './netlist'
 import type { Branch } from './models'
 
 /** Weak bleed to the reference for floating nodes only, so it never drains a capacitor that has a path. */
 const GMIN = 1e-10
+/** Passes allowed for the diodes to settle on their curves; a handful is usual. */
+const MAX_PASSES = 100
+
+type Diode = Extract<Branch, { kind: 'D' }>
+
+/** Replace a diode by the tangent to its curve, taking its series resistance into the slope. */
+function linearise(d: Diode): void {
+  if (d.off) {
+    d.g = d.j = 0
+    return
+  }
+  const { i, g } = junctionCurrent(d.junction, d.vj)
+  const k = 1 + g * d.junction.rs
+  d.g = g / k
+  d.j = (i - g * d.vj) / k
+}
 
 /**
  * Modified Nodal Analysis: unknowns are node voltages followed by one current per voltage source.
@@ -13,6 +30,7 @@ export class Mna {
   private lu: LU | null = null
   private signature: number[] = []
   private open: boolean[] = []
+  private readonly diodes: Diode[]
   private readonly sources: Extract<Branch, { kind: 'V' }>[]
   private readonly size: number
   private readonly rhs: Float64Array
@@ -24,6 +42,7 @@ export class Mna {
     this.nodeCount = nodeCount
     this.branches = branches
     this.sources = branches.filter((b) => b.kind === 'V')
+    this.diodes = branches.filter((b) => b.kind === 'D')
     this.size = nodeCount + this.sources.length
     this.rhs = new Float64Array(this.size)
     this.x = new Float64Array(this.size)
@@ -82,22 +101,46 @@ export class Mna {
     this.lu = new LU(m, n)
   }
 
+  /** One linear solution with every diode on its present tangent. */
+  private pass(): void {
+    this.factorise()
+    this.rhs.fill(0)
+    for (const b of this.branches) {
+      if (b.kind === 'R' || b.kind === 'V') continue
+      if (b.a >= 0) this.rhs[b.a] -= b.j
+      if (b.b >= 0) this.rhs[b.b] += b.j
+    }
+    let row = this.nodeCount
+    for (const s of this.sources) this.rhs[row++] = s.cc ? s.limit : s.emf
+    this.lu!.solve(this.rhs, this.x)
+  }
+
+  /** Newton's method: solve, move each diode along its curve to the new voltage, and repeat until none moves. */
+  private settle(): void {
+    for (const d of this.diodes) linearise(d)
+    for (let k = 0; k < MAX_PASSES; k++) {
+      this.pass()
+      let moved = false
+      for (const d of this.diodes) {
+        if (d.off) continue
+        const v = this.voltage(d.a) - this.voltage(d.b)
+        const i = d.g * v + d.j
+        const wanted = v - i * d.junction.rs
+        d.vj = limitJunction(d.junction, wanted, d.vj)
+        const actual = junctionCurrent(d.junction, d.vj).i
+        if (d.vj !== wanted || Math.abs(actual - i) > 1e-10 + 1e-5 * Math.abs(actual)) moved = true
+      }
+      if (!moved) return
+      for (const d of this.diodes) linearise(d)
+    }
+  }
+
   solve(): void {
     // Each pass may move sources between constant-voltage and constant-current operation.
     for (let pass = 0; pass < 8; pass++) {
-      this.factorise()
-      this.rhs.fill(0)
-      for (const b of this.branches) {
-        if (b.kind !== 'C' && b.kind !== 'L') continue
-        if (b.a >= 0) this.rhs[b.a] -= b.j
-        if (b.b >= 0) this.rhs[b.b] += b.j
-      }
-      let row = this.nodeCount
-      for (const s of this.sources) this.rhs[row++] = s.cc ? s.limit : s.emf
-      this.lu!.solve(this.rhs, this.x)
-
+      this.settle()
       let switched = false
-      row = this.nodeCount
+      let row = this.nodeCount
       for (let idx = 0; idx < this.sources.length; idx++) {
         const s = this.sources[idx]
         s.i = this.x[row++]

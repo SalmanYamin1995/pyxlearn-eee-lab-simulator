@@ -53,6 +53,35 @@ describe('component help examples', () => {
     }
   })
 
+  it('diode: rectified peak of about 9.4 V', () => {
+    const sim = new Simulator()
+    sim.setCircuit(circuit(
+      { g: ['funcGen', { vpp: 20, freq: 50 }], d: ['diode'], r: ['resistor', { resistance: 10000 }] },
+      ['g.out-d.a', 'd.k-r.a', 'r.b-g.gnd'],
+    ))
+    sim.watch([{ comp: 'r', signal: 'v' }], 0.05)
+    for (let k = 0; k < 4; k++) sim.advance(0.05)
+    expect(Math.max(...sim.recorder.points('r:v').map((p) => p.v))).toBeCloseTo(9.4, 1)
+  })
+
+  it('zener: close to 5.1 V from 9 to 15 V', () => {
+    const at = (voltage: number) => run(
+      { v: ['dcSupply', { voltage }], r: ['resistor', { resistance: 470, rating: 1 }], z: ['zener'], m: ['voltmeter'] },
+      ['v.pos-r.a', 'r.b-z.k', 'z.a-v.neg', 'm.pos-z.k', 'm.neg-z.a'],
+    ).m.value
+    expect(at(12)).toBeCloseTo(5.1, 0)
+    expect(at(15) - at(9)).toBeGreaterThan(0.05)
+    expect(at(15) - at(9)).toBeLessThan(0.15)
+  })
+
+  it('LED: 20 mA through 150 Ω from 5 V', () => {
+    const r = run(
+      { v: ['dcSupply', { voltage: 5 }], r: ['resistor', { resistance: 150 }], l: ['led'], m: ['ammeter'] },
+      ['v.pos-r.a', 'r.b-l.a', 'l.k-m.pos', 'm.neg-v.neg'],
+    )
+    expect(r.m.value).toBeCloseTo(0.02, 3)
+  })
+
   it('RC: about 7.6 V after one time constant', () => {
     const sim = new Simulator()
     sim.setCircuit(PRESETS.find((p) => p.name === 'RC charge and discharge')!.circuit())

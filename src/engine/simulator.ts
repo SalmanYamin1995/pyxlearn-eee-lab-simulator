@@ -1,3 +1,4 @@
+import { diodeLoad, LED_AMPS } from './diode'
 import {
   FUSE_AMPS, FUNCGEN_R, buildBranches, channelOf, lampResistance, newState, waveform,
   type Branch, type Channel, type PartState,
@@ -6,7 +7,8 @@ import { LU } from './matrix'
 import { UnionFind, buildNetlist, type Netlist } from './netlist'
 import { HDIVS, horizontal, ScopeBuffer, type ScopeChannel, type Coupling, type Shot, type ScopeView } from './scope'
 import { Recorder } from './recorder'
-import { probe } from './signals'
+import { frequencyResponse, type NodePair, type ResponsePoint } from './response'
+import { probe, voltageTerminals } from './signals'
 import { Mna } from './solver'
 import type { Circuit, Component, Props } from './types'
 
@@ -24,6 +26,8 @@ export interface Reading {
   power?: number
   heat?: number
   burnt?: boolean
+  /** light from an LED, 1 at its rated current */
+  glow?: number
   cc?: boolean
   beep?: boolean
   warning?: string
@@ -35,6 +39,10 @@ const TAU_LAMP = 0.08
 const TAU_RESISTOR = 0.5
 const BLOW_LAMP = 1.8
 const BURN_RESISTOR = 3
+const TAU_DIODE = 0.2
+const BURN_DIODE = 3
+/** The eye's blending of a flickering LED. */
+const TAU_GLOW = 0.03
 const MAX_STEPS = 12000
 const OHMS_RANGE = 4e7
 
@@ -117,7 +125,11 @@ export class Simulator {
     this.electrical = electrical
     this.net = buildNetlist(circuit)
     this.branches = circuit.components.flatMap((c) => buildBranches(c, (t) => this.net.node(c.id, t)))
-    for (const b of this.branches) if (b.kind === 'V') b.cc = this.states.get(b.comp)?.cc ?? false
+    for (const b of this.branches) {
+      const s = this.states.get(b.comp)
+      if (b.kind === 'V') b.cc = s?.cc ?? false
+      if (b.kind === 'D') b.off = s?.blown[0] ?? false
+    }
     this.mna = new Mna(this.net.nodeCount, this.branches)
     this.settle = SETTLE_STEPS
     this.compileProbes()
@@ -154,7 +166,10 @@ export class Simulator {
     this.readings = {}
     this.recorder.clear()
     this.settle = SETTLE_STEPS
-    for (const b of this.branches) if (b.kind === 'V') b.cc = false
+    for (const b of this.branches) {
+      if (b.kind === 'V') b.cc = false
+      if (b.kind === 'D') b.off = false
+    }
     this.prevRms.clear()
     this.resetWindow()
   }
@@ -168,6 +183,7 @@ export class Simulator {
     const c = this.circuit.components.find((x) => x.id === comp)
     if (c) {
       for (const b of this.branches) {
+        if (b.comp === comp && b.kind === 'D') b.off = false
         if (b.comp !== comp || b.kind !== 'R') continue
         if (c.type === 'lampBoard' && b.key === `lamp${index}`) {
           b.g = 1 / lampResistance(c.props[`v${index}`] as number, c.props[`w${index}`] as number, 0)
@@ -270,6 +286,8 @@ export class Simulator {
           const wave = c.props[`wave${ch}`]
           if ((wave === 'square' || wave === 'pulse') && emf !== b.emf) this.settle = SETTLE_STEPS
           b.emf = emf
+        } else if (b.kind === 'D') {
+          b.off = this.state(c.id).blown[0]
         } else if (c.type === 'lampBoard') {
           const k = Number(b.key[4])
           const s = this.state(c.id)
@@ -323,6 +341,10 @@ export class Simulator {
             s.flips = 0
           }
         }
+        if (b.kind === 'D') {
+          this.heat(c.id, 0, diodeLoad(c, v, i), dt, TAU_DIODE, BURN_DIODE)
+          if (c.type === 'led') this.heat(c.id, 1, Math.max(0, i) / LED_AMPS, dt, TAU_GLOW, Infinity)
+        }
         if (c.type === 'resistor') this.heat(c.id, 0, (v * i) / Math.max(1e-3, c.props.rating as number), dt, TAU_RESISTOR, BURN_RESISTOR)
         if (c.type === 'lampBoard') {
           const k = Number(b.key[4])
@@ -334,7 +356,7 @@ export class Simulator {
           this.settle = SETTLE_STEPS
         }
       }
-      if (c.type === 'resistor' || c.type === 'ammeter') {
+      if (c.type === 'resistor' || c.type === 'ammeter' || c.type === 'diode' || c.type === 'zener' || c.type === 'led') {
         this.sample(`${c.id}/v`, v, dt)
         this.sample(`${c.id}/i`, i, dt)
       } else if (c.type === 'voltmeter') {
@@ -463,6 +485,19 @@ export class Simulator {
           }
           r.warning = r.burnt ? 'Burnt out' : s.heat[0] > 1 ? 'Over rating' : undefined
           break
+        case 'diode':
+        case 'zener':
+        case 'led':
+          r.heat = s.heat[0]
+          r.burnt = s.blown[0]
+          if (fresh) {
+            r.value = v.mean
+            r.current = i.mean
+          }
+          if (c.type === 'led') r.glow = r.burnt ? 0 : s.heat[1]
+          // A little over rating is what "20 mA" circuits really run at; warn when it matters.
+          r.warning = r.burnt ? 'Burnt out' : s.heat[0] > 1.2 ? 'Over rating' : undefined
+          break
         case 'lampBoard':
           r.lamps = [0, 1, 2, 3].map((k) => ({
             heat: s.blown[k] ? 0 : s.heat[k],
@@ -519,23 +554,28 @@ export class Simulator {
     if (a === b) return { ohms: 0, live: false }
     const ref = this.net.nodeCount // union-find slot for the reference node
     const slot = (n: number) => (n < 0 ? ref : n)
-    // On this range a capacitor is open and an inductor is just its winding.
+    // On this range a capacitor or a diode is open and an inductor is just its winding.
     const siemens = (br: Branch) =>
       br.kind === 'V' ? 1 / br.r : br.kind === 'R' ? br.g : br.kind === 'L' ? 1 / Math.max(1e-3, br.rs) : 0
     const conducting = this.branches.filter((br) => siemens(br) > 0)
     const uf = new UnionFind(this.net.nodeCount + 1)
     for (const br of conducting) uf.union(slot(br.a), slot(br.b))
-    const inIsland = (n: number) => uf.find(slot(n)) === uf.find(slot(a)) || uf.find(slot(n)) === uf.find(slot(b))
-    const island = conducting.filter((br) => inIsland(br.a))
+    const island = conducting.filter((br) => [a, b].some((n) => uf.find(slot(n)) === uf.find(slot(br.a))))
+    // Power still reaches the probes through a diode, so look past those when asking whether anything is live.
+    const reach = new UnionFind(this.net.nodeCount + 1)
+    const linked = this.branches.filter((br) => siemens(br) > 0 || (br.kind === 'D' && !br.off))
+    for (const br of linked) reach.union(slot(br.a), slot(br.b))
+    const inReach = (n: number) => [a, b].some((m) => reach.find(slot(n)) === reach.find(slot(m)))
+    const around = linked.filter((br) => inReach(br.a))
 
-    const powered = island.some((br) => {
+    const powered = around.some((br) => {
       if (br.kind !== 'V') return false
       if (Math.abs(br.emf) > 1e-6) return true
       const comp = this.circuit.components.find((x) => x.id === br.comp)
       const set = (key: string) => Math.abs(comp!.props[key + channelOf(br)] as number) > 1e-6
       return comp?.type === 'funcGen' && (set('vpp') || set('offset'))
     })
-    const acDriven = island.some((br) => {
+    const acDriven = around.some((br) => {
       if (br.kind !== 'V') return false
       const ch = channelOf(br)
       const irms = Math.max(this.stats(`${br.comp}/i${ch}`).rms, this.prevRms.get(`${br.comp}/i${ch}`) ?? 0)
@@ -543,7 +583,7 @@ export class Simulator {
       return irms > 1e-6 || (vrms > 5e-3 && ((br.a === a && br.b === b) || (br.a === b && br.b === a)))
     })
     const stored = this.branches.some((br) => {
-      if ((br.kind !== 'C' && br.kind !== 'L') || !(inIsland(br.a) || inIsland(br.b))) return false
+      if ((br.kind !== 'C' && br.kind !== 'L') || !(inReach(br.a) || inReach(br.b))) return false
       const { v, i } = this.reactive(br.comp)
       return br.kind === 'C' ? Math.abs(v) > 5e-3 : Math.abs(i) > 1e-6
     })
@@ -551,7 +591,7 @@ export class Simulator {
       stored ||
       (powered &&
         (Math.abs(this.mna.voltage(a) - this.mna.voltage(b)) > 5e-3 ||
-          island.some((br) => Math.abs(br.i) > 1e-6) ||
+          around.some((br) => Math.abs(br.i) > 1e-6) ||
           acDriven))
     if (uf.find(slot(a)) !== uf.find(slot(b))) return { ohms: Infinity, live }
 
@@ -588,6 +628,36 @@ export class Simulator {
   refresh(): void {
     // Right after a window closes there is nothing new, and the readings are already current.
     if (this.windowTime > 0) this.publish(true)
+  }
+
+  /**
+   * Gain and phase from one voltage to another as a generator channel is swept. The circuit is taken as it
+   * stands, biased by its DC sources and offsets, and the running simulation is left alone.
+   */
+  response(source: { comp: string; channel: Channel }, input: Trace, output: Trace, frequencies: number[]): ResponsePoint[] {
+    const pair = ({ comp, signal }: Trace): NodePair | null => {
+      const c = this.circuit.components.find((x) => x.id === comp)
+      const ends = c && voltageTerminals(c, signal)
+      return ends ? { plus: this.net.node(comp, ends.plus), minus: this.net.node(comp, ends.minus) } : null
+    }
+    const from = pair(input)
+    const to = pair(output)
+    // Copies, so that finding the bias point does not disturb the live solution.
+    const branches = this.branches.map((b): Branch => ({ ...b }))
+    const driven = branches.find((b) => b.comp === source.comp && b.kind === 'V' && channelOf(b) === source.channel)
+    if (!from || !to || !driven) return []
+    for (const b of branches) {
+      if (b.kind === 'V') {
+        const p = this.circuit.components.find((x) => x.id === b.comp)!.props
+        b.emf = (b.key === 'src' && p.voltage !== undefined ? p.voltage : p[`offset${channelOf(b)}`]) as number
+      } else if (b.kind === 'C') b.g = b.j = 0
+      else if (b.kind === 'L') {
+        b.g = 1 / Math.max(1e-3, b.rs)
+        b.j = 0
+      }
+    }
+    new Mna(this.net.nodeCount, branches).solve()
+    return frequencyResponse(branches, this.net.nodeCount, driven, from, to, frequencies)
   }
 
   scopeView(id: string): ScopeView | null {

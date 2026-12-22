@@ -80,6 +80,57 @@ export const COMPONENT_HELP: Record<ComponentType, Help> = {
       result: 'The meter reads 12 × 2.2 / (1 + 2.2) = 8.25 V, and 3.75 mA flows through both.',
     },
   },
+  diode: {
+    what: 'Lets current through one way only: from the anode to the cathode, the end marked with a band. Conducting, it drops about 0.6 to 0.9 V, more at higher current. The other way it blocks. The 1N4007 is a 1 A power rectifier and the 1N4148 a small 200 mA signal diode.',
+    use: [
+      'The banded end is the cathode. Current flows towards the band.',
+      'Always have something in series to limit the current. Far over its rating it burns out; press Replace to fit a new one.',
+      'Its reverse breakdown, far above any voltage a supply here can give, is not modelled.',
+    ],
+    example: {
+      title: 'Half-wave rectifier',
+      steps: [
+        'Set the function generator to a 50 Hz sine wave of 20 Vpp.',
+        'Connect its output through the diode to a 10 kΩ resistor, and the other end of the resistor to GND.',
+        'Show the generator on scope CH1 and the resistor on CH2.',
+      ],
+      result: 'Only the positive halves reach the resistor, peaking at about 9.4 V: the 10 V peak less the diode’s drop.',
+    },
+  },
+  zener: {
+    what: 'A diode made to be used backwards. Connected in reverse it blocks until the voltage reaches its Zener voltage, then conducts and holds the voltage there. Forwards it behaves like an ordinary diode.',
+    use: [
+      'To regulate, put the cathode (banded end) towards the positive side.',
+      'Feed it through a resistor, which takes up the rest of the supply voltage.',
+      'Select it to set its Zener voltage and power rating. It burns out if held far above that rating.',
+    ],
+    example: {
+      title: 'A steady 5.1 V',
+      steps: [
+        'Connect a 12 V supply through 470 Ω to the banded end of a 5.1 V Zener, and the other end to −.',
+        'Put a voltmeter across the Zener.',
+        'Turn the supply up to 15 V and down to 9 V.',
+      ],
+      result: 'The meter stays close to 5.1 V throughout, moving by about 0.1 V.',
+    },
+  },
+  led: {
+    what: 'A diode that gives off light when current flows forwards through it. It drops about 2 V if red, yellow or green and 3.2 V if blue or white, and is rated for 20 mA here.',
+    use: [
+      'The cathode is the end beside the flat edge. Reversed, it stays dark.',
+      'It always needs a series resistor: R = (supply − LED voltage) / current.',
+      'Without one it burns out. Press Replace to fit a new one.',
+    ],
+    example: {
+      title: 'Choosing the resistor',
+      steps: [
+        'Set a DC supply to 5 V.',
+        'For a red LED at 20 mA, R = (5 − 2) / 0.02 = 150 Ω.',
+        'Connect the supply, a 150 Ω resistor, the LED and an ammeter in series.',
+      ],
+      result: 'The LED lights fully and the ammeter reads 20 mA.',
+    },
+  },
   pot: {
     what: 'A variable resistor: a resistance wire between ends A and B, with a sliding contact (the wiper, W). The resistance from A to W grows as the slider moves right, while W to B shrinks by the same amount.',
     use: [

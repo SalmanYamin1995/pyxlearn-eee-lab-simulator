@@ -1,4 +1,5 @@
 import { CATALOG, defaultProps } from './catalog'
+import { DIODE_MODELS, LED_COLORS } from './diode'
 import { clampScale } from './geometry'
 import type { Circuit, Component, ComponentType, Wire, WireColor } from './types'
 
@@ -15,6 +16,9 @@ const RULES: Partial<Record<ComponentType, Record<string, Rule>>> = {
   pot: { resistance: [1e-3, 1e10], alpha: [0, 1] },
   capacitor: { capacitance: [1e-10, 1] },
   inductor: { inductance: [1e-6, 1000], resistance: [0, 1e4] },
+  diode: { model: DIODE_MODELS },
+  zener: { vz: [1.8, 30], rating: [1e-3, 1e4] },
+  led: { color: LED_COLORS },
   lampBoard: {
     v0: [0.1, 1000], w0: [0.01, 1e4], v1: [0.1, 1000], w1: [0.01, 1e4],
     v2: [0.1, 1000], w2: [0.01, 1e4], v3: [0.1, 1000], w3: [0.01, 1e4],

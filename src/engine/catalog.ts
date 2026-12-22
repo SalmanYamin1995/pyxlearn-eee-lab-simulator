@@ -22,6 +22,9 @@ export const CATALOG: Record<ComponentType, Spec> = {
   resistor: { name: 'Resistor', terminals: ['a', 'b'], props: { resistance: 1000, rating: 0.25 } },
   capacitor: { name: 'Capacitor', terminals: ['a', 'b'], props: { capacitance: 1e-6 } },
   inductor: { name: 'Inductor', terminals: ['a', 'b'], props: { inductance: 0.01, resistance: 1 } },
+  diode: { name: 'Diode', terminals: ['a', 'k'], props: { model: '1N4007' } },
+  zener: { name: 'Zener diode', terminals: ['a', 'k'], props: { vz: 5.1, rating: 0.5 } },
+  led: { name: 'LED', terminals: ['a', 'k'], props: { color: 'red' } },
   pot: { name: 'Rheostat (pot)', terminals: ['a', 'w', 'b'], props: { resistance: 10000, alpha: 0.5 } },
   lampBoard: {
     name: 'Lamp board',

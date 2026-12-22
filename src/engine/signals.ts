@@ -35,6 +35,9 @@ function ports(c: Component): Port[] {
     case 'resistor': return pair('r')
     case 'capacitor':
     case 'inductor': return pair('x')
+    case 'diode':
+    case 'zener':
+    case 'led': return pair('d', 'a', 'k')
     case 'pot': return [port('aw', 'A–W', 'a', 'w', 'aw'), port('wb', 'W–B', 'w', 'b', 'wb')]
     case 'lampBoard': return [0, 1, 2, 3].map((k) => port(`l${k + 1}`, `L${k + 1}`, `a${k}`, `b${k}`, `lamp${k}`))
     case 'spst':
@@ -66,6 +69,12 @@ export function signalsFor(c: Component): SignalSpec[] {
       return { id: signalId(x, unit), label, unit }
     }),
   )
+}
+
+/** The two terminals a voltage signal is measured between. */
+export function voltageTerminals(c: Component, signal: string): { plus: string; minus: string } | null {
+  const x = ports(c).find((o) => o.units.includes('V') && signalId(o, 'V') === signal)
+  return x ? { plus: x.plus, minus: x.minus } : null
 }
 
 /**

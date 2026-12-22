@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { DIODE_MODELS, LED_COLORS } from '../../engine/diode'
 import { signalsFor } from '../../engine/signals'
 import type { Component, ComponentType } from '../../engine/types'
 import { formatEntry, formatSI, formatValue, parseSI } from '../../engine/units'
@@ -41,6 +42,12 @@ const FIELDS: Record<ComponentType, Field[]> = {
     { key: 'inductance', label: 'Inductance (H)', min: 1e-6, max: 1000 },
     { key: 'resistance', label: 'Winding resistance (Ω)', min: 0, max: 1e4 },
   ],
+  diode: [{ key: 'model', label: 'Type', options: DIODE_MODELS.map((m) => [m, m]) }],
+  zener: [
+    { key: 'vz', label: 'Zener voltage (V)', min: 1.8, max: 30 },
+    { key: 'rating', label: 'Power rating (W)', min: 0.05, max: 100 },
+  ],
+  led: [{ key: 'color', label: 'Colour', options: LED_COLORS.map((c) => [c, c[0].toUpperCase() + c.slice(1)]) }],
   pot: [
     { key: 'resistance', label: 'Total resistance (Ω)', min: 1, max: 1e7 },
     { key: 'alpha', label: 'Wiper position (0–1)', min: 0, max: 1 },

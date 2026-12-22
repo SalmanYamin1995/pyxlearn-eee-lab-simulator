@@ -37,6 +37,9 @@ export const GEOMETRY: Record<ComponentType, { w: number; h: number; terms: Reco
   },
   capacitor: { w: 140, h: 80, terms: { a: t(-60, 0, ''), b: t(60, 0, '') } },
   inductor: { w: 140, h: 80, terms: { a: t(-60, 0, ''), b: t(60, 0, '') } },
+  diode: { w: 140, h: 60, terms: { a: t(-60, 0, ''), k: t(60, 0, '') } },
+  zener: { w: 140, h: 60, terms: { a: t(-60, 0, ''), k: t(60, 0, '') } },
+  led: { w: 140, h: 80, terms: { a: t(-60, 0, ''), k: t(60, 0, '') } },
   spst: { w: 140, h: 80, terms: { a: t(-60, 0, ''), b: t(60, 0, '') } },
   spdt: { w: 140, h: 100, terms: { c: t(-60, 0, 'C'), t1: t(60, -20, '1'), t2: t(60, 20, '2') } },
   dpst: {

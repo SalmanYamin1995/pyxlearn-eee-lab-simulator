@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { parseCircuit, serializeCircuit } from '../../engine/io'
 import type { WireColor } from '../../engine/types'
+import { EXPERIMENTS } from '../../state/experiments'
 import { useLab } from '../../state/store'
 import { PRESETS } from '../../state/presets'
+import { startExperiment } from './ExperimentPanel'
+import { ShareButton } from './ShareButton'
 import { WIRE_HEX } from './Workbench'
 
 function exportCircuit() {
@@ -23,9 +26,12 @@ const HELP: [string, string][] = [
   ['Select several', 'Ctrl+click or Shift+click; Ctrl+A for everything'],
   ['Copy and paste', 'Ctrl+C, Ctrl+V; Ctrl+D to duplicate; or right-click'],
   ['Resize', 'Drag a corner of the selected part'],
+  ['Experiments', 'Pick one in the toolbar for steps, and boxes that check your readings'],
+  ['Frequency response', 'Graphs, then Frequency: gain and phase from any point to another'],
   ['Graph', 'Select a part and press Graph, or use Graphs in the toolbar; export PNG, SVG or CSV'],
   ['Rotate / delete', 'R / Delete'],
-  ['Undo', 'Ctrl+Z (adding, moving, wiring and deleting)'],
+  ['Undo / redo', 'Ctrl+Z / Ctrl+Y'],
+  ['Saving', 'The bench is kept in this browser. Share makes a link; Export saves a file'],
   ['Pan and zoom', 'Drag the empty bench; scroll wheel'],
 ]
 
@@ -39,9 +45,11 @@ export function Toolbar() {
   const ortho = useLab((s) => s.ortho)
   const sound = useLab((s) => s.sound)
   const message = useLab((s) => s.message)
+  const notice = useLab((s) => s.notice)
   const canUndo = useLab((s) => s.past.length > 0)
+  const canRedo = useLab((s) => s.future.length > 0)
   const graphing = useLab((s) => s.graph.open)
-  const { set, step, reset, undo, clearWires, load, setWireColor, showGraph, closeGraph } = useLab.getState()
+  const { set, step, reset, undo, redo, clearWires, load, setWireColor, showGraph, closeGraph } = useLab.getState()
   const file = useRef<HTMLInputElement>(null)
   const helpRef = useRef<HTMLDivElement>(null)
   const [help, setHelp] = useState(false)
@@ -77,6 +85,7 @@ export function Toolbar() {
       </Group>
       <Group>
         <button className="btn" disabled={!canUndo} title="Ctrl+Z" onClick={undo}>↶ Undo</button>
+        <button className="btn" disabled={!canRedo} title="Ctrl+Y" onClick={redo}>↷ Redo</button>
         <button className="btn" onClick={clearWires}>Clear wires</button>
       </Group>
       <Group>
@@ -95,11 +104,17 @@ export function Toolbar() {
 
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {message && <span className="text-red-400" role="alert">{message}</span>}
+        {!message && notice && <span className="text-emerald-300" role="status">{notice}</span>}
+        <select className="field" aria-label="Start a guided experiment" value="" onChange={(e) => startExperiment(e.target.value)}>
+          <option value="" disabled>Experiments…</option>
+          {EXPERIMENTS.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
+        </select>
         <select className="field" aria-label="Load an example circuit" value=""
           onChange={(e) => load(PRESETS[Number(e.target.value)].circuit())}>
           <option value="" disabled>Example circuits…</option>
           {PRESETS.map((p, i) => <option key={p.name} value={i}>{p.name}</option>)}
         </select>
+        <ShareButton />
         <button className="btn" title="Save this circuit to a file" onClick={exportCircuit}>Export</button>
         <button className="btn" title="Open a saved circuit file" onClick={() => file.current!.click()}>Import</button>
         <button className="btn" aria-pressed={sound} title="Continuity beeper" onClick={() => set({ sound: !sound })}>

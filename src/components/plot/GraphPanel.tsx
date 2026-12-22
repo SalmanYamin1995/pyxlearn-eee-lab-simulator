@@ -1,42 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { CATALOG } from '../../engine/catalog'
 import { signalsFor } from '../../engine/signals'
 import { traceKey } from '../../engine/simulator'
-import type { Component } from '../../engine/types'
 import { formatSI } from '../../engine/units'
 import { GRAPH_WINDOWS, MAX_TRACES, sim, useLab } from '../../state/store'
 import { toCsv } from './chart'
 import { downloadCsv, downloadPng, downloadSvg } from './export'
+import { FrequencyPanel } from './FrequencyPanel'
 import { GraphChart, type Series } from './GraphChart'
+import { ModeTabs, partNames, useSize } from './shared'
 import { THEMES, type ThemeName } from './theme'
-
-/** Part names, numbered when the bench has more than one of a kind. */
-function partNames(components: Component[]): Map<string, string> {
-  const sorted = [...components].sort((a, b) => a.id.localeCompare(b.id))
-  const total = new Map<string, number>()
-  for (const c of sorted) total.set(c.type, (total.get(c.type) ?? 0) + 1)
-  const seen = new Map<string, number>()
-  return new Map(sorted.map((c) => {
-    const n = (seen.get(c.type) ?? 0) + 1
-    seen.set(c.type, n)
-    return [c.id, total.get(c.type)! > 1 ? `${CATALOG[c.type].name} ${n}` : CATALOG[c.type].name]
-  }))
-}
-
-/** The element's size, kept current. */
-function useSize() {
-  const ref = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState({ width: 0, height: 0 })
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      setSize({ width: Math.floor(width), height: Math.floor(height) })
-    })
-    observer.observe(ref.current!)
-    return () => observer.disconnect()
-  }, [])
-  return [ref, size] as const
-}
 
 /** Dock under the bench that plots signals against time and saves them as pictures or data. */
 function Panel() {
@@ -81,7 +53,7 @@ function Panel() {
     <section aria-label="Graphs"
       className={`flex flex-col border-line bg-panel text-sm ${large ? 'absolute inset-3 z-20 rounded border' : 'h-[46%] min-h-64 shrink-0 border-t'}`}>
       <div className="flex flex-wrap items-center gap-1 p-2">
-        <b className="mr-1">Graphs</b>
+        <ModeTabs />
         <select className="field max-w-52" aria-label="Add a signal to the graph" value=""
           disabled={traces.length >= MAX_TRACES}
           onChange={(e) => {
@@ -149,6 +121,7 @@ function Panel() {
 }
 
 export function GraphPanel() {
-  const open = useLab((s) => s.graph.open)
-  return open ? <Panel /> : null
+  const { open, mode } = useLab((s) => s.graph)
+  if (!open) return null
+  return mode === 'frequency' ? <FrequencyPanel /> : <Panel />
 }

@@ -11,6 +11,7 @@ const GROUPS: [string, ComponentType[]][] = [
   ['Prototyping', ['breadboard']],
   ['Sources', ['dcSupply', 'funcGen']],
   ['Passives', ['resistor', 'pot', 'capacitor', 'inductor']],
+  ['Diodes', ['diode', 'zener', 'led']],
   ['Switches', ['spst', 'spdt', 'dpst', 'dpdt', 'pushNO', 'pushNC']],
   ['Loads', ['lampBoard']],
   ['Instruments', ['multimeter', 'ammeter', 'voltmeter', 'scope']],
@@ -41,7 +42,7 @@ function place(type: ComponentType) {
 export function Tray() {
   const [info, setInfo] = useState<ComponentType | null>(null)
   return (
-    <aside className="w-52 shrink-0 overflow-y-auto border-r border-line bg-panel p-2" aria-label="Equipment">
+    <aside className="min-h-0 flex-1 overflow-y-auto p-2" aria-label="Equipment">
       <p className="mb-3 text-xs text-muted">Click a part to place it, or drag it onto the bench.</p>
       {GROUPS.map(([name, types]) => (
         <div key={name} className="mb-3">

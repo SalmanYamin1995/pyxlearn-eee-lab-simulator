@@ -1,3 +1,4 @@
+import { junctionOf, type Junction } from './diode'
 import type { Component } from './types'
 
 export const METER_R_VOLTS = 1e7
@@ -18,6 +19,16 @@ export type Branch =
       value: number
       /** series winding resistance */
       rs: number
+      g: number; j: number; v: number; i: number
+    }
+  | {
+      /** diode, as the conductance g and offset current j of its curve at the present voltage: i = g·v + j */
+      kind: 'D'; comp: string; key: string; a: number; b: number
+      junction: Junction
+      /** voltage across the junction itself at the last pass, without its series resistance */
+      vj: number
+      /** burnt open */
+      off: boolean
       g: number; j: number; v: number; i: number
     }
   | {
@@ -108,6 +119,11 @@ export function buildBranches(c: Component, node: (term: string) => number): Bra
       break
     case 'inductor':
       X('L', p.inductance as number, p.resistance as number)
+      break
+    case 'diode':
+    case 'zener':
+    case 'led':
+      out.push({ kind: 'D', comp: c.id, key: 'd', a: node('a'), b: node('k'), junction: junctionOf(c), vj: 0, off: false, g: 0, j: 0, v: 0, i: 0 })
       break
     case 'pot': {
       const total = p.resistance as number
